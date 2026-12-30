@@ -60,6 +60,7 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
     <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 20V5"/><path d="m6 11 6-6 6 6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M9 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/></symbol>
   </svg>
 
   <div class="app">
@@ -90,6 +91,10 @@
         <a class="nav-item" href="#/wrong" data-route="wrong">
           <svg class="icon"><use href="#i-notebook"></use></svg><span>错题本</span>
           <em class="nav-badge nav-badge--rose" id="nav-w-count" hidden>0</em>
+        </a>
+        <a class="nav-item nav-item--external" href="https://github.com/enchvn10/c-start" target="_blank" rel="noopener noreferrer">
+          <svg class="icon"><use href="#i-external"></use></svg><span>GitHub 仓库</span>
+          <em class="nav-ext">↗</em>
         </a>
       </nav>
 
@@ -138,6 +143,8 @@
         <span>C·START · 为 C 语言初学者设计</span>
         <span class="footer-dot">·</span>
         <button class="link-btn" data-action="open-about">使用说明与判题说明</button>
+        <span class="footer-dot">·</span>
+        <a class="footer-link" href="https://github.com/enchvn10/c-start" target="_blank" rel="noopener noreferrer">GitHub 仓库 ↗</a>
         <span class="footer-dot">·</span>
         <span>建议每天 25 分钟</span>
       </footer>

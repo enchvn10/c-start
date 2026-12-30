@@ -44,6 +44,7 @@
     practice: { week: 'all', type: 'all', status: 'all', q: '' }
   };
   const sessionHints = {};
+  const revealedAnswers = {};
   let judge = { status: 'checking', gcc: '', gccVersion: '', reason: '' };
 
   function persist() {
@@ -901,6 +902,85 @@
     return html;
   }
 
+  function answerToggleHTML(e) {
+    const open = !!revealedAnswers[e.id];
+    return (
+      '<button type="button" class="btn btn-sm answer-toggle' + (open ? ' is-open' : '') + '" id="answer-toggle" data-action="toggle-answer" data-id="' + e.id + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="answer-panel">' +
+      icon('book') + '<span>' + (open ? '收起答案与讲解' : '查看答案与讲解') + '</span></button>'
+    );
+  }
+
+  function answerPanelHTML(e) {
+    const topic = (e.topic || []).map(function (id) { return K.get(id); }).filter(Boolean);
+    let answer = '';
+    if (e.type === 'code') {
+      answer =
+        '<div class="answer-label">参考实现</div>' +
+        window.CUI.codeBlock(e.solution, { title: 'reference.c' });
+    } else if (e.type === 'choice') {
+      const plainText = /[\u4e00-\u9fa5]/.test(e.options[e.answer]);
+      answer =
+        '<div class="answer-label">正确选项</div>' +
+        '<div class="answer-option"><span class="answer-letter">' + String.fromCharCode(65 + e.answer) + '</span>' +
+        '<span class="answer-option-text' + (plainText ? ' text-plain' : '') + '">' + inline(e.options[e.answer]) + '</span></div>';
+    } else if (e.type === 'fill') {
+      const filled = e.code.replace(/\{\{(\d+)\}\}/g, function (m, n) {
+        const blank = e.blanks[Number(n) - 1];
+        return blank && blank.answer && blank.answer.length ? blank.answer[0] : '____';
+      });
+      answer =
+        '<div class="answer-label">各空答案</div><div class="answer-fills">' +
+        e.blanks.map(function (b, i) {
+          return '<div class="answer-fill"><span class="fill-no">' + (i + 1) + '</span><code>' + esc(b.answer[0]) + '</code></div>';
+        }).join('') +
+        '</div><div class="answer-label" style="margin-top:14px">补全后的代码</div>' +
+        window.CUI.codeBlock(filled, { title: 'answer.c' });
+    } else if (e.type === 'output') {
+      answer =
+        '<div class="answer-label">正确输出</div>' +
+        '<pre class="answer-output">' + esc(window.CUI.normalizeOut(e.answer)) + '</pre>';
+    }
+
+    const knowledge = topic.length
+      ? '<div class="answer-knowledge"><div class="answer-label">对应知识点</div>' +
+        topic.map(function (k) {
+          return '<a class="kb-link" href="#/knowledge/' + k.id + '">' + icon('book') + '<span>' + esc(k.title) + '</span><span class="arrow">' + icon('chevron-right') + '</span></a>';
+        }).join('') + '</div>'
+      : '';
+
+    return (
+      '<section class="panel answer-panel" id="answer-panel" aria-labelledby="answer-title"' + (revealedAnswers[e.id] ? '' : ' hidden') + '>' +
+      '<div class="panel-head">' + icon('book') + '<h3 id="answer-title">答案与讲解</h3><span class="spacer"></span><span class="chip chip--teal">' + TYPES[e.type].label + '参考</span></div>' +
+      '<div class="panel-body">' +
+      '<div class="answer-section">' + answer + '</div>' +
+      '<div class="answer-explain"><div class="answer-label">' + icon('bulb') + '为什么这样做</div><p>' + inline(e.explain) + '</p></div>' +
+      knowledge +
+      '<div class="answer-next">' + icon('info') + '<p>查看答案不会算作通关。现在合上答案，试着独立写一遍或重做一次，再提交验证。</p></div>' +
+      '<button type="button" class="btn btn-sm btn-primary answer-hide" data-action="hide-answer" data-id="' + e.id + '">' + icon('refresh') + '合上答案，试着自己做</button>' +
+      '</div></section>'
+    );
+  }
+
+  function refreshAnswerUI(eid) {
+    const e = E.get(eid);
+    if (!e) return;
+    const open = !!revealedAnswers[eid];
+    const panel = document.getElementById('answer-panel');
+    const btn = document.getElementById('answer-toggle');
+    if (panel) panel.hidden = !open;
+    if (btn) {
+      btn.classList.toggle('is-open', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.innerHTML = icon('book') + '<span>' + (open ? '收起答案与讲解' : '查看答案与讲解') + '</span>';
+    }
+  }
+
+  function scrollToAnswerTarget(e) {
+    const id = e.type === 'code' ? 'editor' : e.type === 'choice' ? 'choice-list' : e.type === 'fill' ? 'blank-1' : 'output-answer';
+    const target = document.getElementById(id);
+    if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   function testsTable(e) {
     if (!e.tests || !e.tests.length) return '';
     const show = e.tests.slice(0, 2);
@@ -947,11 +1027,6 @@
         '<div class="judge-notice" id="judge-notice-box">' + judgeNoticeBox() + '</div>' +
         '<div id="run-results" style="margin-top:12px"><p class="panel-sub">点击「运行判题」，会用本地 gcc 编译并跑完全部测试用例。</p></div>' +
         '</div></div>'
-      );
-      content.push(
-        '<div class="panel" id="solution-panel" hidden><div class="panel-head">' + icon('bulb') + '<h3>参考实现</h3><span class="spacer"></span><span class="small muted">建议先自己写</span></div>' +
-        '<div class="panel-body">' + window.CUI.codeBlock(e.solution, { title: 'reference.c' }) +
-        '<div class="solution-note">' + inline(e.explain) + '</div></div></div>'
       );
       content.push('<div id="feedback"></div>');
     } else if (e.type === 'choice') {
@@ -1006,7 +1081,7 @@
       '<div class="panel"><div class="panel-head">' + icon('book') + '<h3>相关知识点</h3></div><div class="panel-body" style="padding:10px">' +
       topic.map(function (k) { return '<a class="kb-link" href="#/knowledge/' + k.id + '">' + icon('book') + '<span>' + esc(k.title) + '</span><span class="arrow">' + icon('chevron-right') + '</span></a>'; }).join('') +
       '</div></div>' +
-      '<div class="panel"><div class="panel-head">' + icon('info') + '<h3>学习建议</h3></div><div class="panel-body"><p class="panel-sub">先自己写，再看提示；运行失败时从第一条错误开始改。通过后，试着改一个条件或输入，观察结果是否仍然正确。</p></div></div>' +
+      '<div class="panel"><div class="panel-head">' + icon('info') + '<h3>学习建议</h3></div><div class="panel-body"><p class="panel-sub">先自己尝试；卡住先看提示，仍不会就查看答案与讲解，弄懂后合上答案独立重做。运行失败时从第一条错误开始改。</p></div></div>' +
       '</div>';
 
     return (
@@ -1019,7 +1094,11 @@
       '<p class="prompt">' + inline(e.prompt) + '</p>' +
       '<div class="ex-head-meta">' + topic.map(function (k) { return '<a class="chip chip--primary" href="#/knowledge/' + k.id + '">' + icon('book') + esc(k.title) + '</a>'; }).join('') + '</div>' +
       '</div>' +
-      '<div class="ex-layout"><div class="ex-main">' + content.join('') + '</div>' + side + '</div>'
+      '<div class="answer-guide">' +
+      '<span>' + icon('bulb') + '不会做？可以直接查看答案与讲解，弄懂后合上答案独立重做。</span>' +
+      answerToggleHTML(e) +
+      '</div>' +
+      '<div class="ex-layout"><div class="ex-main">' + content.join('') + answerPanelHTML(e) + '</div>' + side + '</div>'
     );
   }
 
@@ -1552,6 +1631,28 @@
         sessionHints[id] = Math.min((sessionHints[id] || 0) + 1, e.hints.length);
         const box = document.getElementById('hints-panel');
         if (box) box.innerHTML = hintsInner(e);
+        break;
+      }
+      case 'toggle-answer': {
+        const e = E.get(id);
+        if (!e) break;
+        const open = !revealedAnswers[id];
+        revealedAnswers[id] = open;
+        refreshAnswerUI(id);
+        if (open) {
+          const panel = document.getElementById('answer-panel');
+          if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          window.CUI.toast('已展开答案与讲解，建议看懂后合上自己重做一遍', 'ok');
+        }
+        break;
+      }
+      case 'hide-answer': {
+        const e = E.get(id);
+        if (!e) break;
+        revealedAnswers[id] = false;
+        refreshAnswerUI(id);
+        scrollToAnswerTarget(e);
+        window.CUI.toast('答案已收起，试着自己写一遍', 'ok');
         break;
       }
       case 'copy-code': {
