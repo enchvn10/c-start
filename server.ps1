@@ -396,11 +396,11 @@ $Worker = {
                 Send-Json $stream ([ordered]@{ ok = $false; error = '未检测到 gcc' }) 503
                 return
             }
-            # 局域网模式：判题要在本机执行别人提交的 C 代码，必须先对上访问口令
+            # 局域网模式：只有明确设置了口令（-Pin）才校验，默认不设口令直接放行
             if ($lanMode) {
                 $reqPin = ''
                 if ($req.Headers.ContainsKey('x-cstart-pin')) { $reqPin = [string]$req.Headers['x-cstart-pin'] }
-                if (-not $accessPin -or $reqPin -ne $accessPin) {
+                if ($accessPin -and $reqPin -ne $accessPin) {
                     Send-Json $stream ([ordered]@{ ok = $false; error = '需要访问口令（服务窗口里有显示）'; needPin = $true }) 401
                     return
                 }
@@ -523,9 +523,6 @@ $workers = New-Object System.Collections.Generic.List[object]
 $url = 'http://127.0.0.1:' + $Port + '/'
 Write-Host ('  本机地址: ' + $url) -ForegroundColor Cyan
 if ($Lan) {
-    if (-not $Pin) {
-        $Pin = (Get-Random -Minimum 100000 -Maximum 1000000)
-    }
     try {
         $ips = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
@@ -534,7 +531,7 @@ if ($Lan) {
             Write-Host ('  局域网地址: http://' + $ip + ':' + $Port + '/') -ForegroundColor Green
         }
     } catch { }
-    Write-Host ('  判题口令: ' + $Pin + '（手机浏览器第一次判题时会提示输入）') -ForegroundColor Yellow
+    if ($Pin) { Write-Host ('  判题口令: ' + $Pin + '（已启用口令校验）') -ForegroundColor Yellow }
     Write-Host '  首次启动如弹出 Windows 防火墙提示，请勾选“专用网络”并允许访问。' -ForegroundColor DarkGray
 }
 Write-Host '  关闭本窗口即可停止服务。' -ForegroundColor DarkGray

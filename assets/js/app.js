@@ -1654,25 +1654,9 @@
       '<div class="compile-list">' + rows + '</div></div>';
   }
 
-  /* ============================ 局域网口令 ============================ */
-  function lanPin() {
-    try { return localStorage.getItem('cstart.lanPin') || ''; } catch (e) { return ''; }
-  }
-  function askLanPin() {
-    const pin = window.prompt('这台服务开启了局域网访问口令，请输入口令（服务窗口里有显示）：') || '';
-    if (!pin) return false;
-    try { localStorage.setItem('cstart.lanPin', pin.trim()); } catch (e) { }
-    return true;
-  }
+  /* ============================ 判题请求 ============================ */
   async function judgeFetch(url, opts) {
-    opts = opts || {};
-    opts.headers = Object.assign({}, opts.headers, { 'X-Cstart-Pin': lanPin() });
-    let res = await fetch(url, opts);
-    if (res.status === 401 && askLanPin()) {
-      opts.headers['X-Cstart-Pin'] = lanPin();
-      res = await fetch(url, opts);
-    }
-    return res;
+    return fetch(url, opts);
   }
 
   async function runCode(eid) {
