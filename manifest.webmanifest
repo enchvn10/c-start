@@ -2,10 +2,13 @@
   "name": "C·START · C 语言学习站",
   "short_name": "C·START",
   "description": "面向 C 语言初学者的知识点索引、讲解与同步闯关练习。",
+  "id": "./",
   "lang": "zh-CN",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#f4f6fb",
   "theme_color": "#4f46e5",
   "icons": [

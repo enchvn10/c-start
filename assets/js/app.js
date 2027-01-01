@@ -10,9 +10,12 @@
   const CATEGORIES = D.CATEGORIES;
   const TYPES = D.TYPES;
   const LEVELS = D.LEVELS;
+  const CRAM = D.CRAM || { modules: [], plan: [], cheats: [], papers: [], finalCheck: [] };
+  const CRAM_MODULES = CRAM.modules || [];
 
   const K = new Map(KNOWLEDGE.map(function (k) { return [k.id, k]; }));
   const E = new Map(EXERCISES.map(function (e) { return [e.id, e]; }));
+  const CM = new Map(CRAM_MODULES.map(function (m) { return [m.id, m]; }));
   const CAT = new Map(CATEGORIES.map(function (c) { return [c.id, c]; }));
   const WEEK = new Map(WEEKS.map(function (w) { return [w.n, w]; }));
 
@@ -28,14 +31,19 @@
   function loadState() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(D.STORAGE_KEY) || 'null'); } catch (e) { saved = null; }
-    const base = { read: {}, ex: {}, codes: {}, last: null, days: {} };
+    const base = { read: {}, ex: {}, codes: {}, last: null, days: {}, cram: { done: {}, checks: {} } };
     if (!saved || typeof saved !== 'object') return base;
+    const rawCram = saved.cram && typeof saved.cram === 'object' ? saved.cram : {};
     return {
       read: saved.read && typeof saved.read === 'object' ? saved.read : {},
       ex: saved.ex && typeof saved.ex === 'object' ? saved.ex : {},
       codes: saved.codes && typeof saved.codes === 'object' ? saved.codes : {},
       last: saved.last && typeof saved.last === 'object' ? saved.last : null,
-      days: saved.days && typeof saved.days === 'object' ? saved.days : {}
+      days: saved.days && typeof saved.days === 'object' ? saved.days : {},
+      cram: {
+        done: rawCram.done && typeof rawCram.done === 'object' ? rawCram.done : {},
+        checks: rawCram.checks && typeof rawCram.checks === 'object' ? rawCram.checks : {}
+      }
     };
   }
   let store = loadState();
@@ -46,6 +54,8 @@
   const sessionHints = {};
   const revealedAnswers = {};
   let judge = { status: 'checking', gcc: '', gccVersion: '', reason: '' };
+  let running = false;
+  let quotaWarned = false;
 
   function persist() {
     try {
@@ -61,8 +71,12 @@
     const editor = document.getElementById('code-input');
     const run = document.getElementById('run-btn');
     const exercise = run && E.get(run.getAttribute('data-id'));
-    if (editor && exercise && exercise.type === 'code' && editor.value !== codeFor(exercise)) {
+    if (!editor || !exercise || exercise.type !== 'code') return;
+    if (editor.value !== codeFor(exercise)) {
       store.codes[exercise.id] = editor.value;
+    } else if (store.codes[exercise.id] != null && editor.value === defaultCode(exercise)) {
+      // 手动把代码改回了初始模样：清掉旧草稿，避免下次又冒出旧代码
+      delete store.codes[exercise.id];
     }
   }
 
@@ -108,7 +122,7 @@
     if (!isMap(raw) || raw.app !== 'C·START' || raw.version !== 1 || !isMap(raw.state)) throw Error('format');
     const src = raw.state;
     if (![src.read, src.ex, src.codes, src.days].every(isMap)) throw Error('state');
-    const restored = { read: {}, ex: {}, codes: {}, days: {}, last: null };
+    const restored = { read: {}, ex: {}, codes: {}, days: {}, last: null, cram: { done: {}, checks: {} } };
     const number = function (v) { return Number.isSafeInteger(v) && v >= 0; };
     for (const [id, value] of Object.entries(src.read)) {
       if (!number(value)) throw Error('read');
@@ -127,11 +141,24 @@
         if (!number(p[field]) || p[field] > 8640000000000000) throw Error('timestamp');
         record[field] = p[field];
       }
+      if (p.usedAnswer === true) record.usedAnswer = true;
+      if (p.lastFailTest !== undefined) {
+        if (!number(p.lastFailTest) || p.lastFailTest > 999) throw Error('exercise');
+        record.lastFailTest = p.lastFailTest;
+      }
       if (E.has(id)) restored.ex[id] = record;
     }
     for (const [day, value] of Object.entries(src.days)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || value !== 1) throw Error('days');
       restored.days[day] = 1;
+    }
+    if (src.cram && isMap(src.cram)) {
+      for (const [id, value] of Object.entries(src.cram.done || {})) {
+        if (value === true && CM.has(id)) restored.cram.done[id] = true;
+      }
+      for (const [key, value] of Object.entries(src.cram.checks || {})) {
+        if (value === true && /^[\w-]+\|\d+$/.test(key) && CM.has(key.split('|')[0])) restored.cram.checks[key] = true;
+      }
     }
     const last = src.last;
     if (isMap(last) && number(last.at) && ((last.type === 'knowledge' && K.has(last.id)) || (last.type === 'practice' && E.has(last.id)))) {
@@ -232,16 +259,20 @@
     );
   }
 
-  function recordResult(eid, ok) {
+  function recordResult(eid, ok, extra) {
     const p = store.ex[eid] || { attempts: 0 };
     p.attempts = (p.attempts || 0) + 1;
     p.lastAt = Date.now();
     if (ok) {
       p.status = 'solved';
       p.solvedAt = p.solvedAt || Date.now();
+      if (revealedAnswers[eid]) p.usedAnswer = true;
+      else if (p.usedAnswer === undefined) p.usedAnswer = false;
+      delete p.lastFailTest;
     } else if (p.status !== 'solved') {
       p.status = 'wrong';
       p.wrongAt = Date.now();
+      if (extra && extra.failedTest) p.lastFailTest = extra.failedTest;
     }
     store.ex[eid] = p;
     bumpDay();
@@ -286,6 +317,12 @@
       wBadge.textContent = String(wc);
       wBadge.hidden = wc === 0;
     }
+    const cramDone = CRAM_MODULES.filter(function (m) { return store.cram.done[m.id]; }).length;
+    const cramBadge = document.getElementById('nav-cram-count');
+    if (cramBadge) {
+      cramBadge.textContent = cramDone + '/' + CRAM_MODULES.length;
+      cramBadge.title = cramDone + ' / ' + CRAM_MODULES.length + ' 个速成专题已掌握';
+    }
 
     const saveButton = document.querySelector('[data-action="save-progress"]');
     if (saveButton && window.__cstartLastSaved) saveButton.title = '上次保存：' + window.CUI.formatDate(window.__cstartLastSaved);
@@ -293,15 +330,26 @@
     const streak = document.getElementById('streak-chip');
     if (streak) streak.innerHTML = icon('flame') + '<b>' + streakDays() + '</b>';
 
-    const w = currentWeek();
-    const ws = weekStats(w.n);
     const goal = document.getElementById('sidebar-goal');
     if (goal) {
-      goal.innerHTML =
-        '<div class="sg-head"><span>本周目标</span><b>' + ws.pct + '%</b></div>' +
-        '<div class="sg-title">第 ' + w.n + ' 周 · ' + esc(w.title) + '</div>' +
-        '<div class="sg-sub">' + ws.solved + ' / ' + ws.total + ' 道练习已通关</div>' +
-        window.CUI.bar(ws.pct);
+      if (parseRoute().parts[0] === 'cram' && CRAM_MODULES.length) {
+        const totalChecks = CRAM_MODULES.reduce(function (s, m) { return s + (m.checks || []).length; }, 0);
+        const doneChecks = Object.keys(store.cram.checks).length;
+        const pct = Math.round((cramDone / CRAM_MODULES.length) * 100);
+        goal.innerHTML =
+          '<div class="sg-head"><span>期末冲刺</span><b>' + pct + '%</b></div>' +
+          '<div class="sg-title">期末周突击速成</div>' +
+          '<div class="sg-sub">' + cramDone + ' / ' + CRAM_MODULES.length + ' 个专题已掌握 · 自测 ' + doneChecks + '/' + totalChecks + '</div>' +
+          window.CUI.bar(pct);
+      } else {
+        const w = currentWeek();
+        const ws = weekStats(w.n);
+        goal.innerHTML =
+          '<div class="sg-head"><span>本周目标</span><b>' + ws.pct + '%</b></div>' +
+          '<div class="sg-title">第 ' + w.n + ' 周 · ' + esc(w.title) + '</div>' +
+          '<div class="sg-sub">' + ws.solved + ' / ' + ws.total + ' 道练习已通关</div>' +
+          window.CUI.bar(ws.pct);
+      }
     }
 
     const dot = document.getElementById('judge-dot');
@@ -334,8 +382,15 @@
 
   function setActiveNav(name) {
     $$('.nav-item').forEach(function (a) {
-      a.classList.toggle('active', a.getAttribute('data-route') === name);
+      const on = a.getAttribute('data-route') === name;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
     });
+  }
+
+  function setDocumentTitle(label) {
+    document.title = label ? label + ' · C·START' : 'C·START · C 语言学习站';
   }
 
   /* ============================ 路由 ============================ */
@@ -376,7 +431,8 @@
         after = function () { setupToc(); };
       }
     } else if (root === 'knowledge') {
-      if (r.query.get('cat')) filters.knowledge.cat = r.query.get('cat');
+      const cat = r.query.get('cat');
+      filters.knowledge.cat = cat && CAT.has(cat) ? cat : 'all';
       html = knowledgePageHTML();
       nav = 'knowledge';
       crumbs = [{ label: '知识索引' }];
@@ -399,6 +455,30 @@
       nav = 'practice';
       crumbs = [{ label: '闯关练习' }];
       after = setupPracticePage;
+    } else if (root === 'cram' && r.parts[1]) {
+      const sub = r.parts[1];
+      const m = CM.get(sub);
+      if (m) {
+        html = cramModuleHTML(m);
+        nav = 'cram';
+        crumbs = [{ label: '期末突击', href: '#/cram' }, { label: m.title }];
+      } else if (sub === 'cheats') {
+        html = cramCheatsHTML();
+        nav = 'cram';
+        crumbs = [{ label: '期末突击', href: '#/cram' }, { label: '速查表' }];
+      } else if (sub === 'papers') {
+        html = cramPapersHTML();
+        nav = 'cram';
+        crumbs = [{ label: '期末突击', href: '#/cram' }, { label: '模拟卷' }];
+      } else {
+        html = notFound('找不到这个速成专题', '回期末突击首页看看有哪些专题。');
+        nav = 'cram';
+        crumbs = [{ label: '期末突击', href: '#/cram' }, { label: '未找到' }];
+      }
+    } else if (root === 'cram') {
+      html = cramPageHTML();
+      nav = 'cram';
+      crumbs = [{ label: '期末突击' }];
     } else if (root === 'path') {
       html = pathPageHTML();
       nav = 'path';
@@ -407,18 +487,25 @@
       html = wrongPageHTML();
       nav = 'wrong';
       crumbs = [{ label: '错题本' }];
-    } else {
+    } else if (root === 'home') {
       html = homePageHTML();
       nav = 'home';
       crumbs = [{ label: '学习台' }];
+    } else {
+      html = notFound('页面不存在', '这个地址里没有对应的内容，回到学习台继续吧。');
+      nav = 'home';
+      crumbs = [{ label: '学习台', href: '#/' }, { label: '未找到' }];
     }
 
     view.innerHTML = html;
     setActiveNav(nav);
     setCrumbs(crumbs);
+    const lastCrumb = crumbs[crumbs.length - 1];
+    setDocumentTitle(nav === 'home' ? '' : lastCrumb && lastCrumb.label);
     window.scrollTo(0, 0);
     refreshChrome();
     if (after) after();
+    try { view.focus({ preventScroll: true }); } catch (e) { view.focus(); }
   }
 
   function notFound(title, sub) {
@@ -491,6 +578,7 @@
       '<div class="hero-actions">' +
       '<a class="btn btn-primary" href="' + contHref + '">' + icon('play') + '继续学习</a>' +
       '<a class="btn" href="#/knowledge">' + icon('book') + '浏览知识索引</a>' +
+      '<a class="btn btn-soft" href="#/cram">' + icon('flame') + '期末周突击速成</a>' +
       '</div>' +
       '<div class="hero-meta">' +
       '<span>' + icon('map') + '8 周学习路径</span>' +
@@ -504,10 +592,13 @@
       '<div class="terminal-foot">' + icon('check') + '运行结果：1+...+5=15</div>' +
       '</div></div></section>';
 
+    const solvedAll = solvedExercises();
+    const independent = solvedAll.filter(function (e) { const p = store.ex[e.id]; return p && !p.usedAnswer; }).length;
+    const solvedLabel = solvedAll.length && independent !== solvedAll.length ? '已通关 · 独立 ' + independent : '已通关练习';
     const stats =
       '<div class="stats">' +
       statCard('book', '', readCount(), '/' + KNOWLEDGE.length, '已读知识点') +
-      statCard('target', 'teal', solvedExercises().length, '/' + EXERCISES.length, '已通关练习') +
+      statCard('target', 'teal', solvedAll.length, '/' + EXERCISES.length, solvedLabel) +
       statCard('notebook', 'rose', wrongExercises().length, '', '待复习错题') +
       statCard('flame', 'amber', streakDays(), ' 天', '连续学习') +
       '</div>';
@@ -595,13 +686,286 @@
       '<div class="section-head"><div><h2>' + icon('layers') + '知识地图</h2><p>按主题查漏补缺，点开就是讲解 + 配套练习</p></div><a class="section-link" href="#/knowledge">全部知识点 ' + icon('arrow-right') + '</a></div>' +
       '<div class="cat-grid">' + catTiles + '</div></section>';
 
+    const cramDoneCount = CRAM_MODULES.filter(function (m) { return store.cram.done[m.id]; }).length;
+    const cramBanner = CRAM_MODULES.length
+      ? '<a class="cram-banner" href="#/cram">' +
+        '<span class="cb-icon">' + icon('flame') + '</span>' +
+        '<span><b>期末周突击速成</b><span>时间紧就走这条线：高频考点 + 大白话讲解 + 必背模板 + 在线判题实战</span></span>' +
+        '<span class="cb-stat">' + cramDoneCount + '/' + CRAM_MODULES.length + ' 已掌握</span>' +
+        '<span class="cb-go">' + icon('arrow-right') + '</span></a>'
+      : '';
+
     return (
-      hero + stats +
+      hero + stats + cramBanner +
       '<div class="home-grid" style="margin-top:18px">' +
       '<div>' + continueCard + weekCard + '</div>' +
       '<div>' + today + wrongPanel + '</div>' +
       '</div>' +
       catSection
+    );
+  }
+
+  /* ============================ 期末周突击速成 ============================ */
+  function cramPrioCls(p) {
+    return p === '必考' ? 'chip--rose' : p === '高频' ? 'chip--amber' : 'chip--teal';
+  }
+
+  function cramChecksDone(m) {
+    return (m.checks || []).filter(function (_, i) { return store.cram.checks[m.id + '|' + i]; }).length;
+  }
+
+  function cramModuleCardHTML(m, i) {
+    const done = !!store.cram.done[m.id];
+    const checks = cramChecksDone(m);
+    return (
+      '<a class="cram-card" href="#/cram/' + m.id + '">' +
+      '<div class="cram-card-top"><span class="cram-num">' + String(i + 1).padStart(2, '0') + '</span>' +
+      '<span class="chip ' + cramPrioCls(m.priority) + '">' + esc(m.priority) + '</span>' +
+      '<span class="spacer"></span>' +
+      (done ? '<span class="k-read">' + icon('check') + '已掌握</span>' : '<span class="small muted">' + m.mins + ' 分钟</span>') +
+      '</div>' +
+      '<h3>' + esc(m.title) + '</h3>' +
+      '<p>' + esc(m.subtitle) + '</p>' +
+      '<div class="cram-card-foot"><span>' + icon('target') + (m.exercises || []).length + ' 道实战</span>' +
+      '<span>' + icon('check') + '自测 ' + checks + '/' + (m.checks || []).length + '</span>' +
+      '<span class="cram-card-go">' + icon('arrow-right') + '</span></div></a>'
+    );
+  }
+
+  function cramExerciseListHTML(ids) {
+    return (ids || []).map(function (id) {
+      const e = E.get(id);
+      if (!e) return '';
+      const st = statusOf(id);
+      return (
+        '<a class="cram-ex-row" href="#/practice/' + id + '">' +
+        '<span class="ex-status ' + st + '" style="width:26px;height:26px">' + icon(st === 'solved' ? 'check' : st === 'wrong' ? 'x' : 'chevron-right') + '</span>' +
+        '<span class="ce-title">' + esc(e.title) + '</span>' +
+        '<span class="small muted">' + TYPES[e.type].label + '</span>' +
+        '<span class="chip ' + (st === 'solved' ? 'chip--green' : st === 'wrong' ? 'chip--rose' : '') + '">' +
+        (st === 'solved' ? '已通关' : st === 'wrong' ? '待复习' : '去做') + '</span></a>'
+      );
+    }).join('');
+  }
+
+  function cramChecklistHTML(m) {
+    return (m.checks || []).map(function (text, i) {
+      const key = m.id + '|' + i;
+      const on = !!store.cram.checks[key];
+      return (
+        '<button type="button" class="cram-check ' + (on ? 'on' : '') + '" data-action="cram-toggle-check" data-id="' + key + '" aria-pressed="' + on + '">' +
+        '<span class="cc-box">' + (on ? icon('check') : '') + '</span><span>' + esc(text) + '</span></button>'
+      );
+    }).join('');
+  }
+
+  function cramPageHTML() {
+    const done = CRAM_MODULES.filter(function (m) { return store.cram.done[m.id]; }).length;
+    const totalChecks = CRAM_MODULES.reduce(function (s, m) { return s + (m.checks || []).length; }, 0);
+    const doneChecks = Object.keys(store.cram.checks).length;
+    const next = CRAM_MODULES.find(function (m) { return !store.cram.done[m.id]; }) || CRAM_MODULES[0];
+    const pct = CRAM_MODULES.length ? Math.round((done / CRAM_MODULES.length) * 100) : 0;
+
+    const hero =
+      '<section class="hero cram-hero">' +
+      '<div>' +
+      '<span class="hero-badge"><span class="pulse"></span> 期末周专用 · 只讲最常考、最能拿分的</span>' +
+      '<h1>时间不多，也能把 C 语言<br>学<span class="accent">明白</span>。</h1>' +
+      '<p class="hero-sub">' + esc(CRAM.subtitle) + '</p>' +
+      '<div class="hero-actions">' +
+      (next ? '<a class="btn btn-primary" href="#/cram/' + next.id + '">' + icon('flame') + (done ? '复习最后一个专题' : '从「' + esc(next.title) + '」开始') + '</a>' : '') +
+      '<a class="btn" href="#/cram/papers">' + icon('target') + '直接做模拟卷</a>' +
+      '</div>' +
+      '<div class="hero-meta">' +
+      '<span>' + icon('flame') + CRAM_MODULES.length + ' 个速成专题</span>' +
+      '<span>' + icon('list') + (CRAM.cheats || []).length + ' 张速查表</span>' +
+      '<span>' + icon('trophy') + (CRAM.papers || []).length + ' 套模拟卷</span>' +
+      '<span>' + icon('terminal') + '每道题都能在线判题</span>' +
+      '</div></div>' +
+      '<div class="hero-visual"><div class="cram-hero-card">' +
+      '<div class="chc-head">' + icon('flame') + '冲刺进度</div>' +
+      '<div class="chc-ring">' + window.CUI.ring(pct, 108) + '</div>' +
+      '<div class="chc-sub">' + done + ' / ' + CRAM_MODULES.length + ' 个专题已掌握</div>' +
+      window.CUI.bar(pct) +
+      '<div class="chc-foot">自测清单 ' + doneChecks + '/' + totalChecks + ' · 勾选后自动保存</div>' +
+      '</div></div></section>';
+
+    const plans = (CRAM.plan || []).map(function (p) {
+      return (
+        '<div class="cram-plan">' +
+        '<div class="cram-plan-head"><h3>' + icon('clock') + esc(p.name) + '</h3><span class="chip chip--amber">' + esc(p.badge) + '</span></div>' +
+        '<p class="panel-sub">' + esc(p.desc) + '</p>' +
+        (p.days || []).map(function (d) {
+          return (
+            '<div class="cram-plan-day"><div class="cpd-day">' + esc(d.day) + '</div>' +
+            '<div class="cpd-body"><b>' + esc(d.focus) + '</b>' +
+            '<div class="cpd-mods">' + (d.modules || []).map(function (id) {
+              const m = CM.get(id);
+              return m ? '<a href="#/cram/' + id + '">' + esc(m.title) + '</a>' : '';
+            }).join('') + '</div>' +
+            '<div class="cpd-goal">目标：' + esc(d.goal) + '</div></div></div>'
+          );
+        }).join('') +
+        '</div>'
+      );
+    }).join('');
+
+    const planSection =
+      '<section class="section" id="cram-plan">' +
+      '<div class="section-head"><div><h2>' + icon('clock') + '冲刺路线</h2><p>按剩下多少天选一条，照着走就行，不用再纠结先学什么</p></div></div>' +
+      '<div class="cram-plan-grid">' + plans + '</div></section>';
+
+    const moduleSection =
+      '<section class="section">' +
+      '<div class="section-head"><div><h2>' + icon('flame') + '高频考点速成</h2><p>每个专题：大白话讲明白 → 必背模板 → 易错对照 → 典型例题 → 在线实战</p></div>' +
+      '<span class="small muted">' + done + '/' + CRAM_MODULES.length + ' 已掌握</span></div>' +
+      '<div class="cram-grid">' + CRAM_MODULES.map(cramModuleCardHTML).join('') + '</div></section>';
+
+    const quick =
+      '<div class="cram-quick-grid">' +
+      '<a class="cram-quick" href="#/cram/cheats"><span class="cq-icon" style="background:var(--blue-soft);color:var(--blue)">' + icon('list') + '</span>' +
+      '<div><h3>格式符 / 运算符 / 指针对照速查表</h3><p>写题时开一页对照，格式符、头文件、优先级一眼查到</p></div>' + icon('arrow-right') + '</a>' +
+      '<a class="cram-quick" href="#/cram/papers"><span class="cq-icon" style="background:var(--amber-soft);color:var(--amber)">' + icon('trophy') + '</span>' +
+      '<div><h3>三套期末模拟卷</h3><p>保底卷、提分卷、全真混合卷，直接点题进判题</p></div>' + icon('arrow-right') + '</a></div>';
+
+    const finalCheck =
+      '<div class="card card-pad" style="margin-top:14px">' +
+      '<div class="section-head" style="margin-bottom:10px"><div><h2 style="font-size:15px">' + icon('check') + '交卷前保命清单</h2><p>考前花 2 分钟扫一遍，能救回不少冤枉分</p></div></div>' +
+      (CRAM.finalCheck || []).map(function (g) {
+        return '<div class="cram-fc-group"><b>' + esc(g.group) + '</b><ul>' +
+          g.items.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>';
+      }).join('') + '</div>';
+
+    return hero + planSection + moduleSection + quick + finalCheck;
+  }
+
+  function cramModuleHTML(m) {
+    const idx = CRAM_MODULES.findIndex(function (x) { return x.id === m.id; });
+    const prev = idx > 0 ? CRAM_MODULES[idx - 1] : null;
+    const next = idx >= 0 && idx < CRAM_MODULES.length - 1 ? CRAM_MODULES[idx + 1] : null;
+    const done = !!store.cram.done[m.id];
+    const checks = cramChecksDone(m);
+
+    const points = (m.points || []).map(function (p, i) {
+      return (
+        '<div class="cram-point"><h3><span>' + (i + 1) + '</span>' + esc(p.h) + '</h3>' +
+        '<p>' + inline(p.text) + '</p>' +
+        (p.code ? '<pre class="cram-mini-code"><code>' + window.CUI.highlightC(p.code) + '</code></pre>' : '') +
+        '</div>'
+      );
+    }).join('');
+
+    const pitfalls = (m.pitfalls || []).map(function (p) {
+      return (
+        '<div class="cram-pit">' +
+        '<div class="cram-pit-row bad"><span>✗ 容易写成</span><pre>' + esc(p.wrong) + '</pre></div>' +
+        '<div class="cram-pit-row good"><span>✓ 应该写成</span><pre>' + esc(p.right) + '</pre></div>' +
+        '<p>' + inline(p.why) + '</p></div>'
+      );
+    }).join('');
+
+    const exam = m.exam;
+    const examBox =
+      '<div class="cram-exam">' +
+      '<div class="ce-head">' + icon('info') + '<h3>典型期末考题</h3></div>' +
+      '<p class="ce-q">' + inline(exam.q) + '</p>' +
+      (exam.input && exam.input !== '（无输入）' ? '<div class="ce-io"><span>样例输入</span><pre>' + esc(exam.input) + '</pre></div>' : '') +
+      '<div class="ce-io"><span>样例输出</span><pre>' + esc(exam.output) + '</pre></div>' +
+      '<button type="button" class="btn btn-sm btn-soft" data-action="cram-toggle-exam" aria-expanded="false">' + icon('bulb') + '展开参考实现与思路</button>' +
+      '<div id="cram-exam-answer" hidden>' +
+      window.CUI.codeBlock(exam.solution, { title: '参考实现（可复制）' }) +
+      '<div class="callout callout--tip" style="margin-top:10px">' + icon('bulb') + '<p>' + inline(exam.explain) + '</p></div>' +
+      '</div></div>';
+
+    const exSolved = (m.exercises || []).filter(function (id) { return statusOf(id) === 'solved'; }).length;
+
+    return (
+      '<div class="cram-detail">' +
+      '<div class="cram-detail-head">' +
+      '<div class="cram-detail-meta"><span class="chip ' + cramPrioCls(m.priority) + '">' + esc(m.priority) + '</span>' +
+      '<span class="chip">' + icon('clock') + '约 ' + m.mins + ' 分钟</span>' +
+      '<span class="chip chip--teal">' + icon('target') + (m.exercises || []).length + ' 道实战</span></div>' +
+      '<h1>' + esc(m.title) + '</h1><p class="cram-detail-sub">' + esc(m.subtitle) + '</p>' +
+      '<div class="cram-detail-actions">' +
+      '<button type="button" class="btn ' + (done ? 'btn-soft' : 'btn-primary') + '" data-action="cram-toggle-done" data-id="' + m.id + '">' +
+      icon(done ? 'check' : 'flag') + (done ? '已掌握（点此取消）' : '标记为已掌握') + '</button>' +
+      '<a class="btn" href="#/practice/' + ((m.exercises || [])[0] || EXERCISES[0].id) + '">' + icon('play') + '直接做配套题</a>' +
+      '<a class="btn btn-ghost" href="#/cram">' + icon('chevron-left') + '返回速成总览</a></div></div>' +
+
+      '<div class="callout callout--info cram-analogy">' + icon('bulb') + '<p><b>先打个比方：</b>' + inline(m.analogy) + '</p></div>' +
+      '<div class="callout callout--warn">' + icon('alert') + '<p><b>为什么期末爱考：</b>' + inline(m.why) + '</p></div>' +
+
+      '<section class="cram-block"><div class="cram-block-head">' + icon('book') + '<h2>讲明白：核心就这几点</h2></div>' +
+      '<div class="cram-points">' + points + '</div></section>' +
+
+      '<section class="cram-block"><div class="cram-block-head">' + icon('code') + '<h2>背下来：直接能用的模板</h2></div>' +
+      window.CUI.codeBlock(m.template.code, { title: m.template.title }) +
+      '<div class="callout callout--tip" style="margin-top:10px">' + icon('bulb') + '<p><b>怎么套用：</b>' + inline(m.template.note) + '</p></div></section>' +
+
+      '<section class="cram-block"><div class="cram-block-head">' + icon('alert') + '<h2>别踩坑：最容易写错的地方</h2></div>' +
+      '<div class="cram-pits">' + pitfalls + '</div></section>' +
+
+      '<section class="cram-block">' + examBox + '</section>' +
+
+      '<section class="cram-block"><div class="cram-block-head">' + icon('check') + '<h2>自测清单 <small id="cram-checks-count">' + checks + '/' + (m.checks || []).length + ' 已确认</small></h2></div>' +
+      '<p class="panel-sub">每条都能自己说出来，这个专题就算过关了。勾选会自动保存。</p>' +
+      '<div class="cram-checks">' + cramChecklistHTML(m) + '</div></section>' +
+
+      '<section class="cram-block"><div class="cram-block-head">' + icon('target') + '<h2>动手练：配套真题 <small>' + exSolved + '/' + (m.exercises || []).length + ' 已通关</small></h2></div>' +
+      '<p class="panel-sub">看懂不算会，点开直接写代码、在线判题。</p>' +
+      '<div class="cram-ex-list">' + cramExerciseListHTML(m.exercises) + '</div></section>' +
+
+      (m.knowledge && m.knowledge.length
+        ? '<section class="cram-block"><div class="cram-block-head">' + icon('layers') + '<h2>还想看更细的讲解</h2></div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:8px">' + m.knowledge.map(function (id) {
+            const k = K.get(id);
+            return k ? '<a class="chip chip--primary" href="#/knowledge/' + id + '">' + icon('book') + esc(k.title) + '</a>' : '';
+          }).join('') + '</div></section>'
+        : '') +
+
+      '<div class="cram-pager">' +
+      (prev ? '<a href="#/cram/' + prev.id + '"><small>上一个专题</small><b>' + esc(prev.title) + '</b></a>' : '<span></span>') +
+      (next ? '<a href="#/cram/' + next.id + '" style="text-align:right"><small>下一个专题</small><b>' + esc(next.title) + '</b></a>' : '<a href="#/cram/papers" style="text-align:right"><small>全部学完</small><b>去做模拟卷</b></a>') +
+      '</div></div>'
+    );
+  }
+
+  function cramCheatsHTML() {
+    return (
+      '<div class="cram-detail"><div class="cram-detail-head">' +
+      '<div class="cram-detail-meta"><span class="chip chip--blue">' + icon('list') + '随查随用</span></div>' +
+      '<h1>期末速查表</h1><p class="cram-detail-sub">写题卡住时翻一页，比翻书快得多。</p>' +
+      '<div class="cram-detail-actions"><a class="btn btn-ghost" href="#/cram">' + icon('chevron-left') + '返回速成总览</a></div></div>' +
+      '<div class="cram-cheats">' + (CRAM.cheats || []).map(function (c) {
+        return (
+          '<div class="card card-pad cram-cheat"><div class="section-head" style="margin-bottom:4px"><div><h2 style="font-size:16px">' + esc(c.title) + '</h2><p>' + esc(c.desc) + '</p></div></div>' +
+          '<div class="cram-cheat-rows">' + c.rows.map(function (r) {
+            return '<div class="ccr-row"><code>' + esc(r[0]) + '</code><span>' + esc(r[1]) + '</span></div>';
+          }).join('') + '</div></div>'
+        );
+      }).join('') + '</div></div>'
+    );
+  }
+
+  function cramPapersHTML() {
+    return (
+      '<div class="cram-detail"><div class="cram-detail-head">' +
+      '<div class="cram-detail-meta"><span class="chip chip--amber">' + icon('trophy') + '自测模拟</span></div>' +
+      '<h1>期末模拟卷</h1><p class="cram-detail-sub">按套卷节奏练；每道题点进去都能用本地 gcc 真实判题。</p>' +
+      '<div class="cram-detail-actions"><a class="btn btn-ghost" href="#/cram">' + icon('chevron-left') + '返回速成总览</a></div></div>' +
+      '<div class="cram-papers">' + (CRAM.papers || []).map(function (p) {
+        const solved = (p.exercises || []).filter(function (id) { return statusOf(id) === 'solved'; }).length;
+        const pct = (p.exercises || []).length ? Math.round((solved / p.exercises.length) * 100) : 0;
+        return (
+          '<div class="card card-pad cram-paper">' +
+          '<div class="cram-paper-head"><div><span class="chip chip--amber">' + esc(p.badge) + '</span><h2>' + esc(p.title) + '</h2><p>' + esc(p.desc) + '</p></div>' +
+          '<div class="cram-paper-score"><b>' + solved + '/' + (p.exercises || []).length + '</b><span>已通关</span></div></div>' +
+          window.CUI.bar(pct) +
+          '<div class="cram-ex-list" style="margin-top:14px">' + cramExerciseListHTML(p.exercises) + '</div>' +
+          '<div style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/practice/' + ((p.exercises || [])[0] || EXERCISES[0].id) + '">' + icon('play') + '从第 1 题开始</a></div>' +
+          '</div>'
+        );
+      }).join('') + '</div></div>'
     );
   }
 
@@ -650,6 +1014,16 @@
       '<div class="section-head" style="margin:16px 0 12px"><p id="k-count">共 ' + knowledgeFiltered().length + ' 个知识点</p></div>' +
       '<div class="k-grid" id="k-grid">' + knowledgeCardsHTML() + '</div>'
     );
+  }
+
+  function applyFilterKnowledge() {
+    $$('#k-filters .filter-chip').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-value') === filters.knowledge.cat);
+    });
+    const grid = document.getElementById('k-grid');
+    const count = document.getElementById('k-count');
+    if (grid) grid.innerHTML = knowledgeCardsHTML();
+    if (count) count.textContent = '共 ' + knowledgeFiltered().length + ' 个知识点';
   }
 
   function setupKnowledgePage() {
@@ -869,17 +1243,25 @@
   function sideStatusInner(e) {
     const st = statusOf(e.id);
     const p = store.ex[e.id] || {};
-    const label = st === 'solved' ? '已通关' : st === 'wrong' ? '待复习' : '尚未开始';
+    const label = st === 'solved' ? (p.usedAnswer ? '参考后通关' : '已通关') : st === 'wrong' ? '待复习' : '尚未开始';
     const cls = st === 'solved' ? 'green' : st === 'wrong' ? 'rose' : '';
+    const failNote = st === 'wrong' && p.lastFailTest ? '<div class="small muted" style="margin-top:2px">上次卡在第 ' + p.lastFailTest + ' 组用例</div>' : '';
+    let action = '';
+    if (st !== 'solved' && e.type === 'code') {
+      action = judge.status === 'offline'
+        ? '<button class="btn btn-sm" style="margin-top:10px;width:100%" data-action="mark-manual" data-id="' + e.id + '">' + icon('check') + '我已本地运行通过</button>'
+        : '<div class="small muted" style="margin-top:10px">' + (judge.status === 'checking' ? '正在检测判题服务…' : '点击「运行判题」，通过全部用例即可通关。') + '</div>';
+    } else if (st !== 'solved') {
+      action = '<div class="small muted" style="margin-top:10px">提交答案后会记录结果。</div>';
+    } else {
+      action = '<div class="callout callout--tip" style="margin-top:10px;padding:9px 10px">' + icon('trophy') + '<p>' +
+        (p.usedAnswer ? '这道题是参考答案后通关的，建议合上答案独立重做一遍。' : '这题已经通关，可以试试“下一题”。') + '</p></div>';
+    }
     return (
       '<div style="display:flex;align-items:center;gap:9px"><span class="ex-status ' + st + '" style="width:34px;height:34px">' + icon(st === 'solved' ? 'check' : st === 'wrong' ? 'x' : 'target') + '</span>' +
-      '<div><b style="font-size:13px">' + label + '</b><div class="small muted">尝试 ' + (p.attempts || 0) + ' 次' + (p.lastAt ? ' · ' + window.CUI.formatDate(p.lastAt) : '') + '</div></div>' +
+      '<div><b style="font-size:13px">' + label + '</b><div class="small muted">尝试 ' + (p.attempts || 0) + ' 次' + (p.lastAt ? ' · ' + window.CUI.formatDate(p.lastAt) : '') + '</div>' + failNote + '</div>' +
       '<span style="margin-left:auto" class="chip ' + (cls ? 'chip--' + cls : '') + '">' + (e.type === 'code' ? '编程' : TYPES[e.type].label) + '</span></div>' +
-      (st !== 'solved' && e.type === 'code'
-        ? '<button class="btn btn-sm" style="margin-top:10px;width:100%" data-action="mark-manual" data-id="' + e.id + '">' + icon('check') + '我已本地运行通过</button>'
-        : st !== 'solved'
-          ? '<div class="small muted" style="margin-top:10px">提交答案后会记录结果。</div>'
-          : '<div class="callout callout--tip" style="margin-top:10px;padding:9px 10px">' + icon('trophy') + '<p>这题已经通关，可以试试“下一题”。</p></div>')
+      action
     );
   }
 
@@ -1118,7 +1500,7 @@
     }
     return (
       '<div class="callout callout--warn">' + icon('alert') + '<p><strong>离线模式：</strong>' + esc(judge.reason || '没有连接判题服务') +
-      '。可以双击 <code class="inline-code">启动学习站.bat</code> 启动本地判题；也可以把代码复制到 Dev-C++ / VS Code 运行，通过后点右侧「我已本地运行通过」。</p></div>'
+      '。可以双击 <code class="inline-code">启动学习站-局域网.bat</code> 启动本地判题；也可以把代码复制到 Dev-C++ / VS Code 运行，通过后点右侧「我已本地运行通过」。</p></div>'
     );
   }
 
@@ -1161,6 +1543,10 @@
       const ok = persist();
       const ed = document.getElementById('editor');
       if (ok && ed && document.getElementById('code-input') === ta) ed.classList.remove('dirty');
+      if (!ok && !quotaWarned) {
+        quotaWarned = true;
+        window.CUI.toast('自动保存失败：浏览器存储不可用或已满。请从左侧「导出」备份，再清理站点数据。', 'bad');
+      }
     }, 350);
     function saveCode() {
       store.codes[e.id] = ta.value;
@@ -1199,14 +1585,104 @@
   }
 
   /* ============================ 判题 ============================ */
+  /* 把 gcc 的英文报错翻译成初学者能看懂的一句话；匹配不到就保留原文 */
+  const GCC_HINT_RULES = [
+    [/missing terminating " character|missing terminating ' character/, '字符串或字符的引号没有配对（这一行少了一个引号，或字符串里直接换行了）'],
+    [/stray '[\\/]/, '代码里混入了中文标点（；，（）“”）或全角空格，请改成英文半角'],
+    [/expected ';'/, '这一行或上一行末尾少了分号 ;'],
+    [/expected '\)'/, '圆括号没有配对，检查这一行的 ( 和 )'],
+    [/expected '\}'|expected declaration or statement at end of input/, '大括号 { } 没有配对，检查是否少写了 }'],
+    [/expected expression/, '这里缺了一个表达式：多半是上一行少了分号，或括号不配对'],
+    [/undeclared/, '变量没有声明就使用了，检查拼写和大小写'],
+    [/implicit declaration of function/, '函数没有声明：检查拼写，或把对应的头文件 #include 进来（如 <stdio.h>、<string.h>）'],
+    [/too (?:few|many) arguments to function/, '函数调用时参数的个数不对'],
+    [/format '%(\w+)' expects argument of type '([^']+)', but argument \d+ has type '([^']+)'/, '格式符 %$1 要的是 $2，却传了 $3'],
+    [/unused variable/, '变量声明了但没有用到（不影响运行，可以删掉或补上使用）'],
+    [/is used uninitialized|uninitialized/, '变量没有赋初值就拿来用了，先给它一个初始值'],
+    [/redefinition of/, '同一个名字被重复定义了'],
+    [/subscripted value is neither array nor pointer|invalid types .* for array subscript/, '对不是数组的变量用了下标 []'],
+    [/lvalue required as left operand of assignment/, '赋值号左边必须是变量（不能写 5 = x 或 a + b = c）'],
+    [/invalid operands to binary/, '运算符两边的类型不能用这个运算符（比如 % 只能用于整数）'],
+    [/control reaches end of non-void function/, '这个函数声明了返回值，但可能有一条分支没有 return'],
+    [/comparison between pointer and integer|different signedness/, '比较的两边类型不一致，检查是不是拿指针和整数、字符做了比较'],
+    [/incompatible (?:types|pointer type)/, '两边的类型不匹配，检查赋值或参数的类型'],
+    [/multi-character character constant/, "字符要用单引号括住一个字符，比如 'a'"],
+    [/empty character constant/, "单引号 '' 里要放一个字符，比如 'a'"]
+  ];
+
+  function parseGccMessages(text) {
+    const re = /^(?:.*[\\/])?main\.c:(\d+):(\d+):\s*(fatal error|error|warning|note):\s*(.*)$/;
+    const out = [];
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+      const m = re.exec(line);
+      if (!m || m[3] === 'note') return;
+      const raw = m[4];
+      let hint = '';
+      for (let i = 0; i < GCC_HINT_RULES.length; i++) {
+        const hit = GCC_HINT_RULES[i][0].exec(raw);
+        if (hit) {
+          hint = GCC_HINT_RULES[i][1].replace(/\$(\d)/g, function (_, d) { return hit[Number(d)] || ''; });
+          break;
+        }
+      }
+      out.push({ line: Number(m[1]), kind: m[3] === 'warning' ? 'warn' : 'err', raw: raw, hint: hint || raw });
+    });
+    return out;
+  }
+
+  function gccHintsHTML(text, opts) {
+    opts = opts || {};
+    let items = parseGccMessages(text);
+    if (opts.onlyWarn) items = items.filter(function (x) { return x.kind === 'warn'; });
+    if (!items.length) return '';
+    const errs = items.filter(function (x) { return x.kind === 'err'; }).length;
+    const warns = items.length - errs;
+    const isWarnOnly = errs === 0;
+    const title = isWarnOnly ? '编译通过，但有 ' + warns + ' 条编译器提醒' : '编译没有通过';
+    const sub = isWarnOnly ? '不影响运行，但建议顺手改掉' : errs + ' 个错误' + (warns ? ' · ' + warns + ' 个提醒' : '');
+    const rows = items.map(function (x) {
+      return '<button type="button" class="compile-item ' + x.kind + '" data-action="goto-line" data-line="' + x.line + '">' +
+        '<span class="ci-loc">第 ' + x.line + ' 行</span>' +
+        '<span class="ci-body"><b>' + esc(x.hint) + '</b>' + (x.hint !== x.raw ? '<span class="ci-raw">' + esc(x.raw) + '</span>' : '') + '</span>' +
+        '<span class="ci-go">' + icon('arrow-right') + '</span></button>';
+    }).join('');
+    return '<div class="compile-panel' + (isWarnOnly ? ' is-warn' : '') + '"' + (isWarnOnly ? ' style="margin-bottom:10px"' : '') + '>' +
+      '<div class="compile-head"><b>' + title + '</b><span class="ch-sub">' + esc(sub) + '</span></div>' +
+      (isWarnOnly ? '' : '<div class="small muted" style="margin-top:4px">从第一条错误开始改；点击任意一条可以跳到编辑器对应行。</div>') +
+      '<div class="compile-list">' + rows + '</div></div>';
+  }
+
+  /* ============================ 局域网口令 ============================ */
+  function lanPin() {
+    try { return localStorage.getItem('cstart.lanPin') || ''; } catch (e) { return ''; }
+  }
+  function askLanPin() {
+    const pin = window.prompt('这台服务开启了局域网访问口令，请输入口令（服务窗口里有显示）：') || '';
+    if (!pin) return false;
+    try { localStorage.setItem('cstart.lanPin', pin.trim()); } catch (e) { }
+    return true;
+  }
+  async function judgeFetch(url, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({}, opts.headers, { 'X-Cstart-Pin': lanPin() });
+    let res = await fetch(url, opts);
+    if (res.status === 401 && askLanPin()) {
+      opts.headers['X-Cstart-Pin'] = lanPin();
+      res = await fetch(url, opts);
+    }
+    return res;
+  }
+
   async function runCode(eid) {
     const e = E.get(eid);
     const ta = document.getElementById('code-input');
     if (!e || !ta) return;
     if (judge.status !== 'online') {
-      window.CUI.toast(judge.status === 'checking' ? '还在检测编译器，请稍等' : '判题服务未连接，请用「启动学习站.bat」启动', 'bad');
+      window.CUI.toast(judge.status === 'checking' ? '还在检测编译器，请稍等' : '判题服务未连接，请用「启动学习站-局域网.bat」启动', 'bad');
       return;
     }
+    if (running) return;
+    running = true;
     const btn = document.getElementById('run-btn');
     const box = document.getElementById('run-results');
     const old = btn ? btn.innerHTML : '';
@@ -1218,14 +1694,15 @@
     if (edBox) edBox.classList.remove('dirty');
 
     try {
-      const res = await fetch('api/run', {
+      const res = await judgeFetch('api/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: ta.value, tests: e.tests })
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      const allPass = renderRunResults(data, e);
+      const outcome = renderRunResults(data, e);
+      const allPass = outcome.allPass;
       if (allPass) {
         recordResult(e.id, true);
         setFeedback(
@@ -1235,31 +1712,42 @@
         );
         window.CUI.toast('全部测试通过，+1 通关', 'ok');
       } else {
-        recordResult(e.id, false);
-        setFeedback('<div class="feedback bad">' + icon('x') + '<div><b>还没有全部通过。</b>对照“期望输出”和“实际输出”找差异；注意空格、换行和输入格式。改完再运行一次。</div></div>');
+        recordResult(e.id, false, { failedTest: outcome.failIndex });
+        if (outcome.compileFailed) {
+          setFeedback('<div class="feedback bad">' + icon('x') + '<div><b>编译没有通过。</b>按上面第一条错误的提示改，改完再运行一次。</div></div>');
+        } else {
+          const where = outcome.failIndex ? '第 ' + outcome.failIndex + ' 组测试还没有通过。' : '还没有全部通过。';
+          setFeedback('<div class="feedback bad">' + icon('x') + '<div><b>' + where + '</b>对照“期望输出”和“实际输出”找差异；注意空格、换行和输入格式。改完再运行一次。</div></div>');
+        }
       }
     } catch (err) {
-      if (box) box.innerHTML = '<div class="compile-box">无法连接判题服务：' + esc(err.message) + '\n请确认是通过「启动学习站.bat」打开的本页面。</div>';
+      if (box) box.innerHTML = '<div class="compile-box">无法连接判题服务：' + esc(err.message) + '\n请确认是通过「启动学习站-局域网.bat」打开的本页面。</div>';
       window.CUI.toast('判题服务连接失败', 'bad');
     } finally {
+      running = false;
       if (btn) { btn.disabled = false; btn.innerHTML = old || (icon('play') + '运行判题'); }
     }
   }
 
   function renderRunResults(data, e) {
     const box = document.getElementById('run-results');
-    if (!box) return false;
+    if (!box) return { allPass: false, failIndex: 0 };
     if (!data || !data.compile) {
       box.innerHTML = '<div class="compile-box">判题服务返回了意外的数据。</div>';
-      return false;
+      return { allPass: false, failIndex: 0 };
     }
     if (!data.compile.success) {
-      box.innerHTML = '<div class="compile-box">' + esc(data.compile.output || '编译失败，但没有返回错误信息') + '</div>';
-      return false;
+      const rawOut = String(data.compile.output || '编译失败，但没有返回错误信息').replace(/^.*[\\/]main\.c/gm, 'main.c');
+      box.innerHTML = gccHintsHTML(data.compile.output) || '<div class="compile-box">' + esc(rawOut) + '</div>';
+      return { allPass: false, failIndex: 0, compileFailed: true };
     }
     const results = data.results || [];
     const allPass = results.length === e.tests.length && results.every(function (r) { return r.passed; });
+    let failIndex = 0;
+    results.forEach(function (r, i) { if (!failIndex && !r.passed) failIndex = i + 1; });
+    const warnHTML = gccHintsHTML(data.compile.output, { onlyWarn: true });
     box.innerHTML =
+      warnHTML +
       '<div class="run-results">' +
       results.map(function (r, i) {
         const expected = window.CUI.normalizeOut(e.tests[i] ? e.tests[i].stdout : '');
@@ -1276,7 +1764,7 @@
         );
       }).join('') +
       '</div>';
-    return allPass;
+    return { allPass: allPass, failIndex: failIndex };
   }
 
   function setFeedback(html) {
@@ -1325,7 +1813,8 @@
     });
     recordResult(eid, allOk);
     if (allOk) {
-      setFeedback('<div class="feedback ok">' + icon('check') + '<div><b>三个空都填对了！</b><div style="margin-top:3px">' + inline(e.explain) + '</div></div></div>');
+      const doneText = e.blanks.length === 1 ? '这个空填对了！' : '这 ' + e.blanks.length + ' 个空都填对了！';
+      setFeedback('<div class="feedback ok">' + icon('check') + '<div><b>' + doneText + '</b><div style="margin-top:3px">' + inline(e.explain) + '</div></div></div>');
       const btn = document.querySelector('[data-action="submit-fill"]');
       if (btn) btn.disabled = true;
       window.CUI.toast('填空正确 +1', 'ok');
@@ -1400,7 +1889,7 @@
         ? list.map(function (e) {
             const p = store.ex[e.id] || {};
             return '<div class="wrong-item"><span class="wi-icon">' + icon('x') + '</span>' +
-              '<div><h4>' + esc(e.title) + '</h4><p>第 ' + e.week + ' 周 · ' + TYPES[e.type].label + ' · 上次尝试 ' + window.CUI.formatDate(p.lastAt) + ' · 共 ' + (p.attempts || 0) + ' 次</p></div>' +
+              '<div><h4>' + esc(e.title) + '</h4><p>第 ' + e.week + ' 周 · ' + TYPES[e.type].label + ' · 上次尝试 ' + window.CUI.formatDate(p.lastAt) + ' · 共 ' + (p.attempts || 0) + ' 次' + (p.lastFailTest ? ' · 卡在第 ' + p.lastFailTest + ' 组用例' : '') + '</p></div>' +
               '<a class="btn btn-sm btn-soft" href="#/practice/' + e.id + '">' + icon('refresh') + '再做一次</a></div>';
           }).join('')
         : '<div class="empty"><div class="empty-art">' + icon('trophy') + '</div><h3>错题本是空的</h3><p>这不是坏事。继续做练习，做错的题会自动出现在这里。</p><a class="btn btn-primary" href="#/practice">' + icon('target') + '去练习</a></div>')
@@ -1442,7 +1931,15 @@
       if (score > 0) es.push({ e: e, score: score });
     });
     es.sort(function (a, b) { return b.score - a.score; });
-    return { ks: ks.slice(0, 7), es: es.slice(0, 6) };
+
+    const ms = [];
+    CRAM_MODULES.forEach(function (m) {
+      const hay = [m.title, m.subtitle, m.priority, m.analogy, m.why, (m.checks || []).join(' ')].join(' ').toLowerCase();
+      const score = scoreText(m.title, q, 8) + scoreText(m.subtitle, q, 4) + scoreText(hay, q, 1);
+      if (score > 0) ms.push({ m: m, score: score });
+    });
+    ms.sort(function (a, b) { return b.score - a.score; });
+    return { ks: ks.slice(0, 7), es: es.slice(0, 6), ms: ms.slice(0, 4) };
   }
 
   function searchItemHTML(href, iconName, title, sub, typeLabel, idx, tint) {
@@ -1480,6 +1977,14 @@
       });
     } else {
       const r = searchResults(q);
+      if (r.ms.length) {
+        addGroup('期末速成');
+        r.ms.forEach(function (x) {
+          const href = '#/cram/' + x.m.id;
+          searchState.items.push(href);
+          html += searchItemHTML(href, 'flame', x.m.title, x.m.subtitle, '速成专题', idx++, '#f59e0b');
+        });
+      }
       if (r.ks.length) {
         addGroup('知识点');
         r.ks.forEach(function (x) {
@@ -1496,7 +2001,7 @@
           html += searchItemHTML(href, 'target', x.e.title, '第 ' + x.e.week + ' 周 · ' + TYPES[x.e.type].label, '练习', idx++, '#0d9488');
         });
       }
-      if (!r.ks.length && !r.es.length) {
+      if (!r.ks.length && !r.es.length && !r.ms.length) {
         html = '<div class="search-empty">没有找到“' + esc(q) + '”。试试更短的关键词，比如“指针”“循环”“排序”。</div>';
       }
     }
@@ -1517,6 +2022,7 @@
   function openSearch() {
     const modal = document.getElementById('search-modal');
     if (!modal) return;
+    modalBefore = document.activeElement;
     modal.hidden = false;
     searchState.open = true;
     document.body.style.overflow = 'hidden';
@@ -1533,30 +2039,66 @@
     if (!modal || modal.hidden) return;
     modal.hidden = true;
     searchState.open = false;
-    if (restore !== false) document.body.style.overflow = '';
+    if (restore !== false) {
+      document.body.style.overflow = '';
+      restoreModalFocus();
+    }
+  }
+
+  /* 弹窗关闭后把键盘焦点还给打开它的按钮 */
+  let modalBefore = null;
+  function restoreModalFocus() {
+    const el = modalBefore;
+    modalBefore = null;
+    if (el && el.focus && document.contains(el)) {
+      try { el.focus(); } catch (e) {}
+    }
+  }
+
+  /* 让 Tab 在弹窗内部循环，不跑到背后的页面上 */
+  function trapFocus(ev, root) {
+    if (ev.key !== 'Tab' || !root) return false;
+    const focusables = $$('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])', root)
+      .filter(function (el) { return el.offsetWidth > 0 || el.offsetHeight > 0 || el === document.activeElement; });
+    if (!focusables.length) return false;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (ev.shiftKey && (active === first || !root.contains(active))) {
+      ev.preventDefault();
+      last.focus();
+      return true;
+    }
+    if (!ev.shiftKey && (active === last || !root.contains(active))) {
+      ev.preventDefault();
+      first.focus();
+      return true;
+    }
+    return false;
   }
 
   /* ============================ 关于 ============================ */
   function openAbout() {
     closeAbout();
+    modalBefore = document.activeElement;
     const el = document.createElement('div');
     el.className = 'about-modal';
     el.id = 'about-modal';
     el.innerHTML =
       '<div class="search-backdrop" data-action="close-about"></div>' +
-      '<div class="about-panel" role="dialog" aria-modal="true" aria-label="关于本站">' +
+      '<div class="about-panel" role="dialog" aria-modal="true" aria-label="关于本站" tabindex="-1">' +
       '<button class="icon-btn close-about" data-action="close-about" aria-label="关闭">' + icon('close') + '</button>' +
       '<h2>C·START 使用说明</h2>' +
       '<p>这是一个纯本地的 C 语言学习站：知识点索引 + 与每周作业同步的练习 + 本地 gcc 判题。所有学习记录只保存在你的浏览器里。</p>' +
       '<h3>怎么开始</h3><ul>' +
-      '<li>双击 <code class="inline-code">启动学习站.bat</code>，会自动打开浏览器并启动本地判题服务。</li>' +
+      '<li>双击 <code class="inline-code">启动学习站-局域网.bat</code>，会自动打开浏览器并启动本地判题服务。</li>' +
       '<li>直接双击 <code class="inline-code">index.html</code> 也能浏览和学习，但编程题只能复制到 Dev-C++ 运行。</li>' +
       '<li>左侧按「学习台 → 知识索引 → 闯关练习」走；卡住时回看知识点，做完的错题会自动进错题本。</li>' +
       '</ul>' +
       '<h3>判题说明</h3><ul>' +
       '<li>判题服务会调用本机 gcc 编译你的代码，再逐组运行测试，比较标准输出。</li>' +
       '<li>比较时会忽略每行末尾空格和文件末尾空行，但不会忽略中间的空格、换行和中文标点。</li>' +
-      '<li>代码只在本机临时目录编译运行，不会上传到网络；程序有 5 秒超时保护。</li>' +
+      '<li>代码只在本机临时目录编译运行，不会上传到网络；每组用例最多运行 3 秒、整题最多 15 秒，超出按超时处理，防止死循环卡住页面。</li>' +
       '<li>如果提示找不到 gcc，请安装 Dev-C++（自带 MinGW）或把 gcc 加入 PATH。</li>' +
       '</ul>' +
       '<h3>快捷键</h3><ul>' +
@@ -1567,14 +2109,16 @@
       '<h3>学习建议</h3><p>每天 25 分钟：读 1 个知识点、做 1~2 道题、把错题重做一遍。不要背代码，先用自己的话解释每一行在做什么。</p>' +
       '</div>';
     document.body.appendChild(el);
-    if (window.CUI && window.CUI.icon) {
-      // 图标已内联，无需额外处理
-    }
+    const panel = el.querySelector('.about-panel');
+    if (panel) { try { panel.focus(); } catch (e) {} }
   }
 
   function closeAbout() {
     const el = document.getElementById('about-modal');
-    if (el) el.remove();
+    if (el) {
+      el.remove();
+      restoreModalFocus();
+    }
   }
 
   function openSidebar() {
@@ -1673,22 +2217,33 @@
         const ta = document.getElementById('code-input');
         if (ta) {
           ta.value = defaultCode(e);
-          store.codes[id] = ta.value;
-          persist();
+          // 触发 input 事件，让行号、字数统计、草稿保存一起刷新
+          ta.dispatchEvent(new Event('input'));
           const ed = document.getElementById('editor');
           if (ed) ed.classList.remove('dirty');
-          const gutter = document.getElementById('gutter');
-          if (gutter) {
-            const lines = ta.value.split('\n').length;
-            let nums = '';
-            for (let i = 1; i <= lines; i++) nums += i + (i === lines ? '' : '\n');
-            gutter.textContent = nums;
-          }
           window.CUI.toast('已恢复初始代码', 'ok');
         }
         break;
       }
       case 'run-code': runCode(id); break;
+      case 'goto-line': {
+        const line = Number(target.getAttribute('data-line')) || 1;
+        const ta = document.getElementById('code-input');
+        if (!ta) break;
+        const lines = ta.value.split('\n');
+        let start = 0;
+        for (let i = 0; i < line - 1 && i < lines.length; i++) start += lines[i].length + 1;
+        const end = start + ((lines[line - 1] || '').length);
+        ta.focus();
+        try { ta.setSelectionRange(start, end); } catch (e) {}
+        const lh = parseFloat(window.getComputedStyle(ta).lineHeight) || 20;
+        ta.scrollTop = Math.max(0, (line - 1) * lh - ta.clientHeight / 2);
+        ta.dispatchEvent(new Event('scroll'));
+        break;
+      }
+      case 'skip-main':
+        view.focus();
+        break;
       case 'submit-choice': submitChoice(id); break;
       case 'submit-fill': submitFill(id); break;
       case 'submit-output': submitOutput(id); break;
@@ -1707,11 +2262,8 @@
       }
       case 'filter-knowledge': {
         filters.knowledge.cat = value;
-        $$('#k-filters .filter-chip').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-value') === value); });
-        const grid = document.getElementById('k-grid');
-        const count = document.getElementById('k-count');
-        if (grid) grid.innerHTML = knowledgeCardsHTML();
-        if (count) count.textContent = '共 ' + knowledgeFiltered().length + ' 个知识点';
+        applyFilterKnowledge();
+        try { history.replaceState(null, '', '#/knowledge' + (value === 'all' ? '' : '?cat=' + encodeURIComponent(value))); } catch (e) {}
         break;
       }
       case 'filter-practice': {
@@ -1740,6 +2292,41 @@
         if (id) location.hash = '#/practice/' + id;
         break;
       }
+      case 'cram-toggle-done': {
+        if (!id || !CM.has(id)) break;
+        const nowDone = !store.cram.done[id];
+        if (nowDone) store.cram.done[id] = true;
+        else delete store.cram.done[id];
+        persist();
+        refreshChrome();
+        route();
+        window.CUI.toast(nowDone ? '已标记为掌握，冲刺进度 +1' : '已取消掌握标记', nowDone ? 'ok' : '');
+        break;
+      }
+      case 'cram-toggle-check': {
+        if (!id || !/^[\w-]+\|\d+$/.test(id)) break;
+        const on = !store.cram.checks[id];
+        if (on) store.cram.checks[id] = true;
+        else delete store.cram.checks[id];
+        persist();
+        target.classList.toggle('on', on);
+        target.setAttribute('aria-pressed', String(on));
+        const mid = id.split('|')[0];
+        const m = CM.get(mid);
+        const count = document.getElementById('cram-checks-count');
+        if (m && count) count.textContent = cramChecksDone(m) + '/' + (m.checks || []).length + ' 已确认';
+        refreshChrome();
+        break;
+      }
+      case 'cram-toggle-exam': {
+        const box = document.getElementById('cram-exam-answer');
+        if (!box) break;
+        const open = box.hidden;
+        box.hidden = !open;
+        target.setAttribute('aria-expanded', String(open));
+        target.innerHTML = icon('bulb') + (open ? '收起参考实现与思路' : '展开参考实现与思路');
+        break;
+      }
       default: break;
     }
   }
@@ -1756,7 +2343,16 @@
       closeSidebar();
       return;
     }
+    const aboutEl = document.getElementById('about-modal');
+    if (aboutEl) {
+      if (ev.key === 'Tab') trapFocus(ev, aboutEl);
+      return;
+    }
     if (searchState.open) {
+      if (ev.key === 'Tab') {
+        trapFocus(ev, document.getElementById('search-modal'));
+        return;
+      }
       if (ev.key === 'ArrowDown') {
         ev.preventDefault();
         if (searchState.items.length) {
@@ -1805,6 +2401,8 @@
       judge.reason = data.reason || '';
     }
     refreshChrome();
+    const run = document.getElementById('run-btn');
+    if (run) updateSideStatus(run.getAttribute('data-id'));
   }
 
   async function checkJudge() {
@@ -1815,7 +2413,7 @@
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, 2500);
     try {
-      const res = await fetch('api/health', { signal: controller.signal, cache: 'no-store' });
+      const res = await judgeFetch('api/health', { signal: controller.signal, cache: 'no-store' });
       clearTimeout(timer);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
@@ -1838,11 +2436,20 @@
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);
     document.getElementById('progress-file').addEventListener('change', handleProgressFile);
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.addEventListener('input', function () { renderSearch(searchInput.value); });
     window.addEventListener('pagehide', function () { captureDraft(); persist(); });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') { captureDraft(); persist(); }
     });
     window.addEventListener('hashchange', route);
+    // 另一个标签页改了进度：同步过来，避免后保存的把先保存的覆盖掉
+    window.addEventListener('storage', function (ev) {
+      if (ev.key !== D.STORAGE_KEY) return;
+      store = loadState();
+      if (document.activeElement && document.activeElement.id === 'code-input') refreshChrome();
+      else route();
+    });
 
     document.addEventListener('change', function (ev) {
       if (ev.target && ev.target.name === 'choice') {

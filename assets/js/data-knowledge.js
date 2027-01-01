@@ -1,4 +1,4 @@
-/* C·START 知识库：38 个知识点，按「一句话理解 → 要点 → 语法 → 示例 → 易错 → 口诀 → 配套练习」组织 */
+/* C·START 知识库：50 个知识点，按「一句话理解 → 要点 → 语法 → 示例 → 易错 → 口诀 → 配套练习」组织 */
 (function () {
   const K = [
     /* ================= 第 1 周 · 起步 ================= */
@@ -415,7 +415,7 @@ scanf("%lf", &x);`,
         }
       ],
       tip: '浮点数像一把有刻度的尺子：能测得很细，但不是无限精确。',
-      related: ['w1-f2c', 'w1-circle', 'w3-heron', 'w5-array-sum']
+      related: ['w1-f2c', 'w1-circle', 'w3-heron', 'w5-array-sum', 'w3-taxi']
     },
     {
       id: 'k-char',
@@ -473,7 +473,7 @@ int n = c * 2;        // 110，不是 14`,
         }
       ],
       tip: '字符是穿着“字母外衣”的整数；脱掉外衣（减 \'0\' 或 \'a\'）就能做数学。',
-      related: ['w1-case', 'w1-letter']
+      related: ['w1-case', 'w1-letter', 'w3-char-type', 'w7-upper-ptr']
     },
     {
       id: 'k-const',
@@ -936,7 +936,7 @@ while ((c = getchar()) != '\n' && c != EOF) { }`,
         }
       ],
       tip: '输入缓冲区像传送带：scanf 只取走自己要的，剩下的（包括回车）还在上面。',
-      related: ['w2-yn', 'w5-count']
+      related: ['w2-yn', 'w5-count', 'w7-word-count']
     },
 
     /* ================= 分支 ================= */
@@ -1019,7 +1019,7 @@ else
         }
       ],
       tip: 'if 像岔路口的路牌：只选一条路走，走完就汇合。',
-      related: ['w2-grade', 'w2-leap', 'w3-age', 'w1-scanf']
+      related: ['w2-grade', 'w2-leap', 'w3-age', 'w1-scanf', 'w3-triangle', 'w3-char-type', 'w3-taxi']
     },
     {
       id: 'k-switch',
@@ -1446,7 +1446,7 @@ for (int i = 1; i < n; i++) ...`,
         }
       ],
       tip: '写循环前先回答：我在累积什么？数什么？比什么？试什么？答案就是初始值和更新方式。',
-      related: ['w4-stats', 'w4-prime', 'w4-narcissus', 'w4-gcd']
+      related: ['w4-stats', 'w4-prime', 'w4-narcissus', 'w4-gcd', 'w7-word-count', 'w8-file-even']
     },
     {
       id: 'k-nested',
@@ -1645,7 +1645,7 @@ int main(void) {
         }
       ],
       tip: '数组算法先画格子：写下下标 0~n-1，再标出 i、j 往哪走。',
-      related: ['w5-array-sum', 'w5-max', 'w5-reverse']
+      related: ['w5-array-sum', 'w5-max', 'w5-reverse', 'w7-sum-ptr', 'w8-struct-max']
     },
     {
       id: 'k-sort',
@@ -2054,7 +2054,7 @@ int main(void) {
         }
       ],
       tip: '字符串像一列火车：\\0 是车尾标志，函数看到它就知道车厢到哪结束。',
-      related: ['w7-strlen', 'w7-palindrome', 'w7-reverse-str']
+      related: ['w7-strlen', 'w7-palindrome', 'w7-reverse-str', 'w7-streq', 'w7-word-count', 'w7-upper-ptr', 'w8-struct-max']
     },
     {
       id: 'k-string-lib',
@@ -2112,7 +2112,7 @@ snprintf(dst, sizeof(dst), "%s", "hello world");`,
         }
       ],
       tip: '字符串函数像搬家：先量好新家（目标数组大小），再搬东西，别把墙撑破。',
-      related: ['w7-palindrome', 'w7-reverse-str']
+      related: ['w7-palindrome', 'w7-reverse-str', 'w7-streq']
     },
     {
       id: 'k-pointer',
@@ -2234,7 +2234,7 @@ printf("%d", *p);`,
         }
       ],
       tip: 'a[i] 只是语法糖，编译器看到它就想到 *(a + i)。',
-      related: ['w7-pointer']
+      related: ['w7-pointer', 'w7-upper-ptr', 'w7-sum-ptr']
     },
 
     /* ================= 结构体与文件 ================= */
@@ -2313,7 +2313,7 @@ s.name = "Tom";`,
         }
       ],
       tip: '结构体像一张学生证：姓名、学号、成绩都印在同一张卡上，不用到处找。',
-      related: ['w8-student', 'w8-struct']
+      related: ['w8-student', 'w8-struct', 'w8-complex', 'w8-struct-max']
     },
     {
       id: 'k-file',
@@ -2378,7 +2378,7 @@ if (fp == NULL) { perror("data.txt"); return 1; }`,
         }
       ],
       tip: '文件操作像借书：fopen 是借，读写是用，fclose 是还；不还，别人（和磁盘）就等不到。',
-      related: ['w8-file']
+      related: ['w8-file', 'w8-file-even']
     },
 
     /* ================= 调试 ================= */
@@ -2959,7 +2959,7 @@ printf("sum=%d\n", sum);`,
         }
       ],
       tip: '指针遍历记住一句：起点是 a，终点是 a + n（不含），条件写 p < a + n。',
-      related: ['w7-pointer']
+      related: ['w7-pointer', 'w7-sum-ptr']
     },
     {
       id: 'k-function-trace',

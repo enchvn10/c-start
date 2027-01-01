@@ -26,7 +26,7 @@
       subtitle: '从第一个程序到键盘输入',
       ch: '第1章',
       goal: '能独立写出「输入 → 计算 → 输出」的小程序，读懂编译报错，知道程序 = 算法 + 数据结构。',
-      topics: ['k-hello', 'k-printf', 'k-variable', 'k-char', 'k-scanf', 'k-compile', 'k-style', 'k-algorithm'],
+      topics: ['k-hello', 'k-printf', 'k-variable', 'k-int', 'k-const', 'k-char', 'k-scanf', 'k-compile', 'k-style', 'k-algorithm'],
       color: '#6366f1'
     },
     {
@@ -35,7 +35,7 @@
       subtitle: '条件、分支、流程图与菜单',
       ch: '第2–3章',
       goal: '先画流程再写代码，用 if / switch 处理多情况，写出带菜单的小工具。',
-      topics: ['k-if', 'k-switch', 'k-logic', 'k-ternary', 'k-algorithm-repr', 'k-structured', 'k-comma'],
+      topics: ['k-if', 'k-switch', 'k-logic', 'k-assign', 'k-char-io', 'k-ternary', 'k-algorithm-repr', 'k-structured', 'k-comma'],
       color: '#f59e0b'
     },
     {
@@ -53,7 +53,7 @@
       subtitle: 'for / while / 穷举、迭代与嵌套',
       ch: '第3章',
       goal: '用循环完成累加、计数、最值、穷举、迭代与图形打印，并能手工推演循环。',
-      topics: ['k-for', 'k-while', 'k-break', 'k-loop-pattern', 'k-nested', 'k-simulate'],
+      topics: ['k-for', 'k-while', 'k-break', 'k-loop-pattern', 'k-inc', 'k-nested', 'k-simulate', 'k-debug'],
       color: '#ec4899'
     },
     {

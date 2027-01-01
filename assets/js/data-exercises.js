@@ -1,4 +1,4 @@
-/* C·START 题库：49 道同步练习，编程题带真实测试用例，可在本地 gcc 判题 */
+/* C·START 题库：同步练习，编程题带真实测试用例，可在本地 gcc 判题 */
 (function () {
   const CSTART = (window.CSTART = window.CSTART || {});
 
@@ -2008,6 +2008,439 @@ struct Student *p = &s;`,
         'print(0) 什么也不做，然后逐层返回，每层打印 n 个星号。'
       ],
       explain: 'print(4)→print(3)→print(2)→print(1)→print(0) 依次压栈，返回时按 1、2、3、4 的顺序打印，所以是 4 行逐渐变长的星号。'
+    },
+
+    /* ================= 第 3 周补充 ================= */
+    {
+      id: 'w3-triangle',
+      title: '三角形判定：三条边能不能围成三角形',
+      week: 3,
+      type: 'code',
+      level: 2,
+      topic: ['k-if', 'k-logic', 'k-operator'],
+      prompt: '输入三个正整数，判断它们能不能作为同一个三角形的三条边。能就输出 Yes，否则输出 No。',
+      requirements: [
+        '输入三个正整数 a、b、c（用空格或换行分隔都可以）',
+        '任意两边之和大于第三边，才能围成三角形',
+        '能构成输出 `Yes`，否则输出 `No`'
+      ],
+      tests: [
+        { stdin: '3 4 5\n', stdout: 'Yes\n', label: '直角三角形' },
+        { stdin: '1 2 3\n', stdout: 'No\n', label: '两边之和等于第三边' },
+        { stdin: '5 5 9\n', stdout: 'Yes\n', label: '等腰三角形' }
+      ],
+      hints: [
+        '三个条件要同时成立：a + b > c、a + c > b、b + c > a。',
+        '只写 a + b > c 不够：如果 a 特别大，同样围不成三角形。用 && 把三个条件连起来。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int main(void) {
+    int a, b, c;
+    scanf("%d %d %d", &a, &b, &c);
+    if (a + b > c && a + c > b && b + c > a) {
+        printf("Yes\n");
+    } else {
+        printf("No\n");
+    }
+    return 0;
+}`,
+      explain: '三条边能围成三角形的充要条件是「任意两边之和大于第三边」。只比较最长边与另外两边之和其实也行，但对初学者来说三个不等式用 && 全写出来最不容易漏。'
+    },
+    {
+      id: 'w3-taxi',
+      title: '出租车计费：分段算钱',
+      week: 3,
+      type: 'code',
+      level: 3,
+      topic: ['k-if', 'k-float', 'k-operator'],
+      prompt: '某地出租车计费规则：前 3 公里（含）收起步价 10 元；3~10 公里的部分每公里 2.4 元；超过 10 公里的部分每公里 3.6 元。输入行驶的公里数（可能是小数），输出应付车费，保留 1 位小数。',
+      requirements: [
+        '输入一个实数表示公里数（0 < 公里数 ≤ 100）',
+        '不超过 3 公里：10 元',
+        '3~10 公里：10 + (公里数 - 3) × 2.4',
+        '超过 10 公里：10 + 7 × 2.4 + (公里数 - 10) × 3.6',
+        '输出保留 1 位小数，例如 `14.8`'
+      ],
+      tests: [
+        { stdin: '2\n', stdout: '10.0\n', label: '3 公里以内' },
+        { stdin: '3\n', stdout: '10.0\n', label: '刚好 3 公里' },
+        { stdin: '5\n', stdout: '14.8\n', label: '3~10 公里' },
+        { stdin: '12\n', stdout: '34.0\n', label: '超过 10 公里' }
+      ],
+      hints: [
+        '把三种情况分成三个分支：≤ 3、3~10、> 10。',
+        '超过 10 公里时，前 3 公里和 3~10 公里这 7 公里的钱是固定的：10 + 7 × 2.4。',
+        '公里数用 double 读入（%lf），输出用 %.1f。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int main(void) {
+    double d, fee;
+    scanf("%lf", &d);
+    if (d <= 3) {
+        fee = 10;
+    } else if (d <= 10) {
+        fee = 10 + (d - 3) * 2.4;
+    } else {
+        fee = 10 + 7 * 2.4 + (d - 10) * 3.6;
+    }
+    printf("%.1f\n", fee);
+    return 0;
+}`,
+      explain: '分段计费的关键是把「每一段走了多少公里」乘上「这一段的单价」再相加。3~10 公里这一段走了 d - 3 公里；超过 10 公里时，先把 3~10 公里的 7 公里算满（10 + 16.8），再加上超出部分。分支顺序要从条件最严格的一头写起。'
+    },
+    {
+      id: 'w3-char-type',
+      title: '字符分类：大写、小写、数字还是其他',
+      week: 3,
+      type: 'code',
+      level: 2,
+      topic: ['k-if', 'k-char', 'k-logic'],
+      prompt: '从键盘读入一个字符，判断它属于哪一类并输出对应单词：大写字母输出 Upper，小写字母输出 Lower，数字输出 Digit，其他字符输出 Other。',
+      requirements: [
+        '读入一个字符（可见字符，不含空格）',
+        '按大写字母、小写字母、数字、其他 的顺序判断',
+        '分别输出 `Upper`、`Lower`、`Digit`、`Other` 之一'
+      ],
+      tests: [
+        { stdin: 'a\n', stdout: 'Lower\n', label: '小写字母' },
+        { stdin: 'Z\n', stdout: 'Upper\n', label: '大写字母' },
+        { stdin: '7\n', stdout: 'Digit\n', label: '数字' },
+        { stdin: '#\n', stdout: 'Other\n', label: '其他字符' }
+      ],
+      hints: [
+        '字符在 C 里就是整数，可以直接比较大小：c >= \'A\' && c <= \'Z\'。',
+        '用 getchar() 或 scanf("%c", &c) 读入，再用 if / else-if 依次判断四类。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int main(void) {
+    char c = getchar();
+    if (c >= 'A' && c <= 'Z') {
+        printf("Upper\n");
+    } else if (c >= 'a' && c <= 'z') {
+        printf("Lower\n");
+    } else if (c >= '0' && c <= '9') {
+        printf("Digit\n");
+    } else {
+        printf("Other\n");
+    }
+    return 0;
+}`,
+      explain: 'ASCII 表里大写字母、小写字母、数字各占一段连续区间，用范围判断最稳妥。不要写成 c >= \'A\' && c <= \'z\'，那样会把 [ \\ ] ^ _ ` 这些夹在中间的符号也算成字母。'
+    },
+
+    /* ================= 第 7 周补充 ================= */
+    {
+      id: 'w7-streq',
+      title: '手写字符串比较：my_strcmp',
+      week: 7,
+      type: 'code',
+      level: 3,
+      topic: ['k-string', 'k-pointer', 'k-string-lib'],
+      prompt: '写一个函数 my_strcmp(char *a, char *b)，从第一个字符开始逐个比较两个字符串（按 ASCII 码），不要调用库函数 strcmp。在 main 里读入两个单词，输出比较结果：a 小于 b 输出 -1，相等输出 0，a 大于 b 输出 1。',
+      requirements: [
+        '读入两个用空白分隔的单词，各不超过 100 个字符',
+        '自己实现比较函数，不能调用 strcmp',
+        '输出 `-1`、`0` 或 `1`'
+      ],
+      tests: [
+        { stdin: 'abc abc\n', stdout: '0\n', label: '完全相同' },
+        { stdin: 'abc abd\n', stdout: '-1\n', label: '第三个字符更小' },
+        { stdin: 'b a\n', stdout: '1\n', label: '首字符更大' }
+      ],
+      hints: [
+        '逐个字符比较，直到两个字符不同，或遇到结束符 \'\\0\'。',
+        '循环写法：while (*a != \'\\0\' && *a == *b) { a++; b++; }，停下来以后再看 *a 和 *b。',
+        '不需要算具体差值，只要返回 -1、0、1 即可。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int my_strcmp(char *a, char *b) {
+    while (*a != '\0' && *a == *b) {
+        a++;
+        b++;
+    }
+    if (*a == *b) return 0;
+    return *a < *b ? -1 : 1;
+}
+
+int main(void) {
+    char a[105], b[105];
+    scanf("%100s %100s", a, b);
+    printf("%d\n", my_strcmp(a, b));
+    return 0;
+}`,
+      explain: '字符串比较不是比长度，而是从第一个字符开始逐个比 ASCII 码，最先出现不同字符的位置就决定了大小；如果一个串先走到 \\0，它就是较小的那个。循环停下来时：两个都是 \\0 说明相等；否则谁的当前字符小谁就小。'
+    },
+    {
+      id: 'w7-word-count',
+      title: '统计单词个数：一行英文里有几个单词',
+      week: 7,
+      type: 'code',
+      level: 2,
+      topic: ['k-string', 'k-char-io', 'k-loop-pattern'],
+      prompt: '读入一行英文句子，统计其中单词的个数并输出。单词之间用一个或多个空格分隔，句首、句尾也可能有多余空格。',
+      requirements: [
+        '用 fgets 读入整行（长度不超过 200）',
+        '单词之间可能有多个空格，句首、句尾也可能有空格',
+        '只输出单词个数，例如 `3`'
+      ],
+      tests: [
+        { stdin: 'hello world\n', stdout: '2\n', label: '两个单词' },
+        { stdin: '  C   is  fun  \n', stdout: '3\n', label: '多空格与首尾空格' },
+        { stdin: 'programming\n', stdout: '1\n', label: '只有一个单词' },
+        { stdin: '\n', stdout: '0\n', label: '空行' }
+      ],
+      hints: [
+        '用一个标志变量 in_word 记录「当前是不是在单词里面」。',
+        '遇到字母/数字等非空格字符且 in_word 为 0，说明一个新单词开始了，计数加 1 并把标志置 1；遇到空格就把标志清 0。',
+        '句尾的换行符 \\n 也要当成空格处理。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int main(void) {
+    char s[205];
+    int i, count = 0, in_word = 0;
+    if (fgets(s, sizeof(s), stdin) == NULL) {
+        printf("0\n");
+        return 0;
+    }
+    for (i = 0; s[i] != '\0'; i++) {
+        if (s[i] == ' ' || s[i] == '\n' || s[i] == '\t') {
+            in_word = 0;
+        } else if (!in_word) {
+            in_word = 1;
+            count++;
+        }
+    }
+    printf("%d\n", count);
+    return 0;
+}`,
+      explain: '核心是状态：in_word = 0 表示现在在空格区，in_word = 1 表示正在单词里。只有在「从空格进入非空格」的那一刻才计数加 1，所以连续多个空格不会重复计数，句首句尾的空格也不影响结果。'
+    },
+    {
+      id: 'w7-upper-ptr',
+      title: '用指针把小写字母改成大写',
+      week: 7,
+      type: 'code',
+      level: 2,
+      topic: ['k-pointer-array', 'k-char', 'k-string'],
+      prompt: '读入一行字符串（可含空格），用指针遍历它，把所有小写字母 a~z 改成大写，其余字符保持不变，输出处理后的字符串。',
+      requirements: [
+        '用 fgets 读入整行，长度不超过 200',
+        '用字符指针遍历字符串，指针每走一步处理一个字符',
+        '只改小写字母，数字、空格、标点保持原样',
+        '输出修改后的整行内容（包含原来的换行）'
+      ],
+      tests: [
+        { stdin: 'Hello, C 2024!\n', stdout: 'HELLO, C 2024!\n', label: '混合字符' },
+        { stdin: 'abc xyz\n', stdout: 'ABC XYZ\n', label: '全小写' },
+        { stdin: '12345\n', stdout: '12345\n', label: '没有字母' }
+      ],
+      hints: [
+        '让指针指向字符串开头：char *p = s; 然后 while (*p != \'\\0\') { …; p++; }。',
+        '小写字母的 ASCII 码比对应大写字母大 32：*p = *p - 32（或 *p - \'a\' + \'A\'）。',
+        '判断条件：*p >= \'a\' && *p <= \'z\'。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int main(void) {
+    char s[205];
+    char *p;
+    if (fgets(s, sizeof(s), stdin) == NULL) return 0;
+    for (p = s; *p != '\0'; p++) {
+        if (*p >= 'a' && *p <= 'z') {
+            *p = *p - 32;
+        }
+    }
+    printf("%s", s);
+    return 0;
+}`,
+      explain: '字符串在内存里是一串连续存放的字符。指针 p 指向当前字符，*p 取出它、p++ 走到下一个，循环直到 \\0 自动结束。小写字母的 ASCII 码比对应大写字母大 32，所以减 32 就完成了转换；通过指针改的是原字符串本身。'
+    },
+    {
+      id: 'w7-sum-ptr',
+      title: '用指针遍历数组求和',
+      week: 7,
+      type: 'code',
+      level: 2,
+      topic: ['k-pointer-array', 'k-pointer-op', 'k-array-algo'],
+      prompt: '读入整数 n，再读入 n 个整数，用指针遍历数组求出它们的和并输出（求和时不要用 a[i] 下标访问）。',
+      requirements: [
+        '1 ≤ n ≤ 100',
+        '用指针 p 从数组首元素走到最后一个元素并累加',
+        '只输出一个整数：这 n 个数的和'
+      ],
+      tests: [
+        { stdin: '5\n1 2 3 4 5\n', stdout: '15\n', label: '正数' },
+        { stdin: '1\n-7\n', stdout: '-7\n', label: '只有一个负数' },
+        { stdin: '4\n10 20 30 40\n', stdout: '100\n', label: '整十数' }
+      ],
+      hints: [
+        '数组名 a 就是首元素的地址：int *p = a;。',
+        '循环条件写成 p < a + n，循环体里 sum += *p; p++;。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int main(void) {
+    int n, i, a[100], sum = 0;
+    int *p;
+    scanf("%d", &n);
+    for (i = 0; i < n; i++) {
+        scanf("%d", &a[i]);
+    }
+    for (p = a; p < a + n; p++) {
+        sum += *p;
+    }
+    printf("%d\n", sum);
+    return 0;
+}`,
+      explain: 'a[i] 等价于 *(a + i)。让指针一开始指向 a[0]，每轮把 *p 加进总和再 p++，一共走 n 步；用 p < a + n 作为边界比用下标更不容易差一。'
+    },
+
+    /* ================= 第 8 周补充 ================= */
+    {
+      id: 'w8-complex',
+      title: '结构体表示复数：求两个复数的和',
+      week: 8,
+      type: 'code',
+      level: 2,
+      topic: ['k-struct', 'k-function'],
+      prompt: '用结构体表示复数（包含实部 real 和虚部 imag，都是整数）。读入两个复数的实部和虚部，输出它们的和。输出格式：实部后紧跟虚部和 i，虚部为负时用减号，虚部为 0 时也要写成 +0i。',
+      requirements: [
+        '定义结构体 `struct Complex { int real; int imag; };`',
+        '读入 4 个整数：第一个复数的实部、虚部，第二个复数的实部、虚部',
+        '输出格式为 `a+bi` 或 `a-bi`，虚部为 0 时也输出 `+0i`',
+        '输出后换行'
+      ],
+      tests: [
+        { stdin: '1 2 3 4\n', stdout: '4+6i\n', label: '虚部为正' },
+        { stdin: '1 2 -3 -5\n', stdout: '-2-3i\n', label: '虚部为负' },
+        { stdin: '5 0 0 0\n', stdout: '5+0i\n', label: '虚部为 0' }
+      ],
+      hints: [
+        '把两个复数分别读进两个结构体变量，实部加实部、虚部加虚部。',
+        '先输出实部；虚部 imag >= 0 时用 printf("+%di", imag)，否则用 printf("%di", imag)（负数自带减号）。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+struct Complex {
+    int real;
+    int imag;
+};
+
+int main(void) {
+    struct Complex a, b, c;
+    scanf("%d %d %d %d", &a.real, &a.imag, &b.real, &b.imag);
+    c.real = a.real + b.real;
+    c.imag = a.imag + b.imag;
+    printf("%d", c.real);
+    if (c.imag >= 0) {
+        printf("+%di\n", c.imag);
+    } else {
+        printf("%di\n", c.imag);
+    }
+    return 0;
+}`,
+      explain: '复数相加就是实部加实部、虚部加虚部。结构体把 real 和 imag 打包成一个整体，用成员名 .real / .imag 访问。输出时注意符号：正虚部要自己补一个 +，负虚部自带的负号就是减号。'
+    },
+    {
+      id: 'w8-file-even',
+      title: '文件读写：写入 1~10 再读回，统计偶数',
+      week: 8,
+      type: 'code',
+      level: 3,
+      topic: ['k-file', 'k-loop-pattern'],
+      prompt: '先把 1~10 这 10 个整数依次写入当前目录下的 numbers.txt（每行一个），再把文件从头读回，统计其中偶数的个数以及这些偶数的和，输出「偶数个数 偶数之和」。',
+      requirements: [
+        '用 fopen 以写模式创建 numbers.txt，写入 1~10，每行一个数，写完 fclose',
+        '再以读模式打开同一个文件，逐个读回',
+        '输出偶数个数和它们的和，用空格分隔，例如 `5 30`',
+        '程序结束前关闭文件'
+      ],
+      tests: [{ stdin: '', stdout: '5 30\n', label: '固定输出' }],
+      hints: [
+        '写文件：FILE *fp = fopen("numbers.txt", "w"); 再用 fprintf(fp, "%d\\n", i); 写入。',
+        '写完一定要 fclose，再重新 fopen 以 "r" 模式打开，读取位置才会在文件开头。',
+        '读的时候用 while (fscanf(fp, "%d", &x) == 1) 逐个读，x % 2 == 0 就计数并累加。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+int main(void) {
+    FILE *fp;
+    int i, x, count = 0, sum = 0;
+
+    fp = fopen("numbers.txt", "w");
+    if (fp == NULL) return 1;
+    for (i = 1; i <= 10; i++) {
+        fprintf(fp, "%d\n", i);
+    }
+    fclose(fp);
+
+    fp = fopen("numbers.txt", "r");
+    if (fp == NULL) return 1;
+    while (fscanf(fp, "%d", &x) == 1) {
+        if (x % 2 == 0) {
+            count++;
+            sum += x;
+        }
+    }
+    fclose(fp);
+
+    printf("%d %d\n", count, sum);
+    return 0;
+}`,
+      explain: '文件是程序之外的数据：fopen 打开得到文件指针，fprintf / fscanf 像操作屏幕和键盘一样读写它。写完必须先关闭，再以读方式重新打开，读取位置才会回到文件开头。while (fscanf(...) == 1) 是读文件的常用写法：读到文件末尾时 fscanf 返回 EOF，循环自动结束。'
+    },
+    {
+      id: 'w8-struct-max',
+      title: '结构体数组：找出成绩最高的学生',
+      week: 8,
+      type: 'code',
+      level: 2,
+      topic: ['k-struct', 'k-array-algo', 'k-string'],
+      prompt: '读入 n（1 ≤ n ≤ 50）个学生的姓名和成绩，每个学生占一行：姓名（不含空格，长度小于 20）和整数成绩。输出成绩最高的学生的姓名和成绩（用空格分隔）；如果有多人并列最高，输出最先出现的那一个。',
+      requirements: [
+        '先读入整数 n',
+        '接下来 n 行，每行是「姓名 成绩」',
+        '输出成绩最高的学生：姓名和成绩之间一个空格',
+        '并列时输出最先出现的那个'
+      ],
+      tests: [
+        { stdin: '3\nTom 88\nAmy 95\nBob 90\n', stdout: 'Amy 95\n', label: '一般情况' },
+        { stdin: '2\nLi 80\nWu 80\n', stdout: 'Li 80\n', label: '并列取先出现' },
+        { stdin: '1\nAnn 100\n', stdout: 'Ann 100\n', label: '只有一个学生' }
+      ],
+      hints: [
+        '定义结构体保存姓名（char 数组）和成绩（int），再用结构体数组存 n 个学生。',
+        '读入姓名用 %s（name 是数组名，不用加 &），读入成绩用 %d。',
+        '先假设第 0 个学生是最高分，从第 1 个开始比较：只有严格大于才更新，这样并列时保留先出现的。'
+      ],
+      solution: String.raw`#include <stdio.h>
+
+struct Student {
+    char name[20];
+    int score;
+};
+
+int main(void) {
+    struct Student s[50];
+    int n, i, best = 0;
+    scanf("%d", &n);
+    for (i = 0; i < n; i++) {
+        scanf("%19s %d", s[i].name, &s[i].score);
+    }
+    for (i = 1; i < n; i++) {
+        if (s[i].score > s[best].score) {
+            best = i;
+        }
+    }
+    printf("%s %d\n", s[best].name, s[best].score);
+    return 0;
+}`,
+      explain: '结构体数组让每个元素同时带着姓名和成绩，找最大值只需要比较 score 字段。这种「打擂台」写法先让 best 指向第 0 个，后面每个只有严格大于当前最高分才替换，所以并列时会保留最先出现的那一个。'
     }
   ];
 
