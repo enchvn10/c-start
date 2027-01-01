@@ -1,6 +1,6 @@
 /* C·START 离线缓存：网络优先，断网时回退缓存；判题接口永远走网络 */
 /* 每次发版请把这个版本号一起改掉（例如日期），否则老用户离线时会继续用旧缓存 */
-const VERSION = '2027-01-01-lan';
+const VERSION = '2027-01-01-diag';
 const CACHE = 'cstart-' + VERSION;
 const ASSETS = [
   './',
@@ -13,6 +13,7 @@ const ASSETS = [
   './assets/js/data-exercises.js',
   './assets/js/data-cram.js',
   './assets/js/ui.js',
+  './assets/js/diagnose.js',
   './assets/js/app.js',
   './assets/img/icon.svg',
   './assets/img/icon.ico',

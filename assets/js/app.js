@@ -1630,6 +1630,8 @@
     return out;
   }
 
+  window.__APP__ = { parseGccMessages: parseGccMessages };
+
   function gccHintsHTML(text, opts) {
     opts = opts || {};
     let items = parseGccMessages(text);
@@ -1714,10 +1716,12 @@
       } else {
         recordResult(e.id, false, { failedTest: outcome.failIndex });
         if (outcome.compileFailed) {
-          setFeedback('<div class="feedback bad">' + icon('x') + '<div><b>编译没有通过。</b>按上面第一条错误的提示改，改完再运行一次。</div></div>');
+          const diag = window.CDIAG ? window.CDIAG.run(ta.value, e, data, outcome) : '';
+          setFeedback('<div class="feedback bad">' + icon('x') + '<div><b>编译没有通过。</b>按上面第一条错误的提示改，改完再运行一次。' + (diag ? '<div style="margin-top:8px">' + diag + '</div>' : '') + '</div></div>');
         } else {
           const where = outcome.failIndex ? '第 ' + outcome.failIndex + ' 组测试还没有通过。' : '还没有全部通过。';
-          setFeedback('<div class="feedback bad">' + icon('x') + '<div><b>' + where + '</b>对照“期望输出”和“实际输出”找差异；注意空格、换行和输入格式。改完再运行一次。</div></div>');
+          const diag = window.CDIAG ? window.CDIAG.run(ta.value, e, data, outcome) : '';
+          setFeedback('<div class="feedback bad">' + icon('x') + '<div><b>' + where + '</b>对照“期望输出”和“实际输出”找差异；注意空格、换行和输入格式。' + (diag ? '<div style="margin-top:8px">' + diag + '</div>' : '改完再运行一次。') + '</div></div>');
         }
       }
     } catch (err) {

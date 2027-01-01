@@ -1084,3 +1084,20 @@ html[data-theme="dark"] .toast { background: #e2e8f0; color: #0f172a; }
 .compile-item .ci-raw { font-family: var(--mono); font-size: 10.5px; color: var(--muted); word-break: break-word; }
 .compile-item .ci-go { margin-left: auto; flex: none; align-self: center; color: var(--muted-2); }
 .compile-item .ci-go .icon { width: 14px; height: 14px; }
+
+/* ===== 判题失败自动诊断 ===== */
+.diag-panel {
+  margin-top: 10px; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent);
+  background: color-mix(in srgb, var(--amber-soft) 55%, var(--surface));
+}
+.diag-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; color: var(--ink); }
+.diag-head b { font-size: 13px; font-weight: 700; }
+.diag-head .dh-sub { font-size: 11.5px; color: var(--muted); }
+.diag-list { margin: 9px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: var(--ink); }
+.diag-list li { font-size: 12px; line-height: 1.7; }
+.diag-list li::marker { color: var(--amber); font-weight: 700; }
+.diag-list li b { font-weight: 600; }
+.diag-list .diag-why { color: var(--muted); margin-top: 2px; word-break: break-word; }
+.diag-list .diag-fix { margin-top: 2px; color: var(--ink); }
+.diag-list .diag-fix::before { content: '→ '; color: var(--amber); font-weight: 700; }
